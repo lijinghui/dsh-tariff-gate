@@ -1,0 +1,10 @@
+# 依赖
+node_modules/
+
+# 运行时状态文件由插件写入 ${DSH_HOME:-~/.dsh}/，不属于本仓库
+tariff-gate-state.json
+
+# 杂物
+*.log
+.DS_Store
+Thumbs.db
