@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "title": {
+    "en": "Lijinghui's DSH Plugins",
+    "zh": "李景辉的 DSH 插件"
+  },
+  "description": {
+    "en": "Bundles maintained by lijinghui for DeepSeek Harness.",
+    "zh": "李景辉维护的 DeepSeek Harness 组合包。"
+  },
+  "metadata": {
+    "categories": {
+      "cost": {
+        "title": { "en": "Cost control", "zh": "成本控制" }
+      },
+      "workflow": {
+        "title": { "en": "Workflow", "zh": "工作流" }
+      }
+    },
+    "labels": {},
+    "sortKeys": {}
+  },
+  "plugins": [
+    {
+      "name": "dsh-tariff-gate",
+      "title": {
+        "en": "Tariff Gate (peak/off-peak)",
+        "zh": "峰谷闸门"
+      },
+      "description": {
+        "en": "Peak/off-peak cost gate for DSH: auto-pauses armed goals in expensive hours, auto-resumes them in cheap windows, asks A/B/C/D before a model step in peak time, and tracks a per-goal task checklist with fake-completion detection.",
+        "zh": "DSH 峰谷闸门：峰期自动暂停目标、谷期自动继续，峰期每一步先问 A/B/C/D；带目标任务清单、进度胶囊与面板、假完成/搁置识别与一键核对。"
+      },
+      "author": "lijinghui",
+      "homepage": "https://github.com/lijinghui/dsh-tariff-gate",
+      "repository": {
+        "url": "https://github.com/lijinghui/dsh-tariff-gate"
+      },
+      "metadata": {
+        "category": "cost",
+        "keywords": [
+          "dsh",
+          "deepseek-harness",
+          "cordis",
+          "cordis-plugin",
+          "off-peak",
+          "cost-control",
+          "goal"
+        ],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "1.8.19",
+          "publishTimestamp": 1795688124,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lijinghui/dsh-tariff-gate",
+            "commit": "7b96a9ff0129387e26ad0873d2f82e5ab858931e"
+          },
+          "engines": {
+            "dsh": ">=0.2.0"
+          }
+        }
+      ]
+    }
+  ]
+}
