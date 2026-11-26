@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Peak/Off-Peak Tariff Gate",
+    "description": "Pauses work in peak windows and resumes it automatically off-peak."
+  }
+}

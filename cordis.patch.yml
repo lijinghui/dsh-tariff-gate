@@ -1,0 +1,9 @@
+# dsh bundle patch：把这个插件插进 profile 的层叠里。
+#
+# 为什么是 bundle 而不是 profile patch 里的一行：进度面板的客户端半边
+# （package.json 的 `dsh.client` → ./client/panel.js）需要一个**包身份**才能被 UI 装载，
+# 而"指向某个 .js 文件的 patch 行"没有包身份。宿主半边（lib/gate.js）与面板数据路由
+# （/tariff-gate-tasks/goals）仍由同一个包提供，装进来即两者都在。
+- insert:
+    - id: tariff-gate
+      name: dsh-tariff-gate
