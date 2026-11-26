@@ -1,269 +1,296 @@
-# dsh-tariff-gate
+# dsh-tariff-gate（峰谷闸门）
 
-A **peak / off-peak tariff gate** for [dsh](https://github.com/deepseek-ai/deepseek-harness).
+[English](README.en.md) | 中文
 
-Model providers that bill by time of day are far cheaper inside certain windows. This plugin
-makes your agent respect that boundary automatically:
+给 [dsh](https://github.com/deepseek-ai/deepseek-harness) 用的**峰谷计费闸门**。
 
-1. **Inside a cheap window ("valley") → work continues.** Goals that were paused are resumed, so
-   automatic goal rounds keep going.
-2. **Outside it ("peak") → work pauses.** Every armed goal is blocked, so no new continuation
-   round starts and nothing is billed at the expensive rate.
-3. **When a step is about to run in peak anyway, it asks the human first** — with three choices,
-   because "run it now" and "run it later" are both legitimate answers.
+按时间计价的模型在便宜时段能省下不少，这个插件让 agent 自动尊重这条边界：
 
-## The A / B / C / D prompt
+1. **谷期（便宜）→ 任务继续。** 被暂停的目标自动恢复，goal 的自动续跑照常。
+2. **峰期（贵）→ 任务暂停。** 所有已武装的目标被阻断，不会自动开新一轮，不再按峰期价烧钱。
+3. **峰期真的要跑下一步时，先问人。**
 
-In peak, right before a model step runs, the plugin asks through dsh's native question channel:
+## A / B / C / D 四选一
 
-| Choice | Meaning | Effect |
+峰期即将运行某一步时，通过 dsh 原生问答弹出：
+
+| 选项 | 含义 | 效果 |
 | --- | --- | --- |
-| **A** — go all in | peak is fine, it's only money | step runs, and this session stops being asked for the rest of the peak window |
-| **B** — hold off | wait for the cheap window | with a goal already paused: one setup step **merges your new message into that goal**, then it stays paused. With no goal yet: one setup step turns your message into a goal, *then* that goal is paused — see below |
-| **C** — roll this turn | run it now, ask me next round | every remaining step of the current turn runs; the next turn asks again |
-| **D** — go aggressive | top up and finish this one | **run now**: the whole turn runs *and* the peak-paused goal is resumed, so the goal keeps working automatically (including automatic goal rounds). Only when that goal **really ends** (complete, or blocked on a human) does the session flip to **B** — the rest waits for the cheap window. If there was **no active goal** at that moment (e.g. it is already complete), the turn still finishes completely and *then* flips to B — never after a single step. For "this batch is urgent, everything else can wait" |
+| **A 梭哈** | 峰期照跑，不就几个钱吗 | 放行本步，且**本会话**在本次峰期窗口内不再询问 |
+| **B 观望** | 等便宜了再跑 | **已有被暂停的目标**：先放行一步把你的这句话**并入该目标**，然后继续停到谷期。**还没有目标**：先放行一步把你的话拆解成目标，再把目标停到谷期 —— 见下节 |
+| **C 做T** | 先跑完这一轮 | 本轮剩下的步骤都放行、不再问；下一轮重新询问 |
+| **D 加仓！激进加仓** | 先加仓，把手头这件干完 | **现在就跑**：本轮**完整跑完** + 顺手**恢复被峰期暂停的目标**（目标会继续自动理解 / 自动执行，含自动目标轮）；等该目标**真正结束**（做完 / 卡在人身上需要你处理）才自动转 B，剩下的事谷期再跑。若当时**没有活跃目标**（例如目标已 complete），则本轮跑完即转 B —— 绝不会只跑一步就停。适合"这波很急、其余等便宜时段" |
 
-No answer within `askTimeoutMs` (default 2 min) is treated as **B** — an unattended session does not
-quietly burn peak-rate tokens.
+`askTimeoutMs`（默认 2 分钟）内无人应答按 **B** 处理 —— 人不在了不会默默按峰期价烧 token。
 
-### Changed your mind mid-peak? One click to re-arm the gate
+### 中途改主意：一键重开门禁（会话头部单选组）
 
-You picked **A** at the start of the peak window and now want the rest of the work to wait for the
-cheap window (say, an hour away). No need to type anything or ask the model to call a tool:
+峰期开局选了 **A 梭哈**、跑着跑着想把剩下的活留到谷期（比如还差一小时），不用打字让模型调工具：
 
-open the **「峰谷进度」chip at the top right of the conversation → first row of the dropdown,
-"本会话峰期策略"**, and pick one of three radios — it applies immediately:
+打开**会话右上角「峰谷进度」胶囊 → 下拉第一行「本会话峰期策略」**，三个单选，点一下立即生效：
 
-| Option | Effect |
+| 选项 | 效果 |
 | --- | --- |
-| **❓ Ask each step (ask)** | clears this session's policy ⇒ **the next step asks A/B/C/D again** — this is the "re-arm the gate" action |
-| **⚡ Go all in (pass)** | stops asking for this session for the rest of the peak window, and resumes the peak-paused goal |
-| **⏸ Hold until the cheap window (defer)** | **immediately** pauses the running goal as a "peak pause" and blocks the rest of that turn; the next valley window resumes it automatically |
+| **❓ 逐步询问（ask）** | 清掉本会话策略 ⇒ **下一步重新弹 A/B/C/D** —— 这就是"重新触发门禁" |
+| **⚡ 梭哈放行（pass）** | 本会话在本次峰期窗口内不再询问；顺手恢复被闸门暂停的目标 |
+| **⏸ 观望到谷期（defer）** | **立刻**把正在跑的目标停成"峰期暂停"、本回合后续步骤全部拦下；谷期到点自动恢复 |
 
-- Works even when the session has no goal: the chip keeps showing a non-ask policy so you can click back.
-- Writes go through `POST /tariff-gate-tasks/policy` (same origin); the panel and the state file's
-  `sessionPolicies` stay in sync.
-- The model-side `tariff_gate action=pass|defer|auto` and the radios **share one implementation**
-  (`setSessionPolicy`), so they cannot drift apart.
-- Valley arrival clears the policy and the session goes back to "ask each step".
-- ⚠ **Clicking "hold until valley" during the valley does not pause anything**: the valley pre-step lets
-  everything through and clears the policy, so a policy only takes effect from the **next peak window**.
-  Measured 2026-10-30 (the user picked defer in the valley and the model just finished the work), so the
-  panel now says so in the valley. If you want to record a note without working during the valley, say
-  "**only merge this into the goal, do not execute**".
+- 会话还没有目标时也能用：胶囊会一直显示你选过的非 ask 策略，随时能点回来。
+- 写入走 `POST /tariff-gate-tasks/policy`（同源），面板与状态文件里的 `sessionPolicies` 同步更新。
+- 模型侧 `tariff_gate action=pass|defer|auto` 与单选组**共用同一份实现**（`setSessionPolicy`），不会漂移。
+- 谷期一到，策略自动清零，恢复"逐步询问"。
+- ⚠ **谷期里点「观望」不会暂停**：谷期的 pre-step 直接放行并清空策略（谷期本来就是干活时段），
+  策略从**下一个峰期**起才生效。2026-10-30 用户实测踩过这个坑（谷期点观望 → 模型把活干完了），
+  所以面板在谷期会明确提示这一点。谷期想"只记录、不开工"，请直接说「**只把这条并入目标，不要执行**」。
 
-### What if I send a new message while the session is already held?
+### 已经在"观望/加仓收尾"状态（被 hold）时，你又发了一条消息会怎样
 
-**None of it is lost — and it is actually merged into the goal.** While the session is held (you picked B,
-or D flipped it to B, or you set `defer` manually), a new message still runs **exactly one step** of that turn:
+**你打的那个字一个字都不会丢，而且会真的并入目标。** 被 hold 的会话里，新消息所在的那一轮会**只放行第一步**：
 
-1. your text is written into the session log **verbatim**, so it shows up in the transcript and is
-   still there in the cheap window;
-2. **when this session already has an unfinished goal**: a *merge* instruction is injected instead of a
-   plain acknowledgement — *call `update_goal` (`action="edit"`) to fold this new requirement into the existing
-   objective, keeping the old content and the `【任务清单】`, and append the new requirement as extra checklist
-   items; do nothing else*. If the model does not merge, the turn-end fallback appends your verbatim text to
-   the objective, and the goal stays paused;
-3. **with no goal (or a completed one)**: the plain "reply in a sentence or two, call no tools" instruction;
-4. either way every **later step of that turn is rejected**, so the goal stays paused until the cheap window.
+1. 你的原话**原样写进会话记录**（所以聊天记录里看得见，谷期也在）；
+2. **本会话已有目标（未完成）时**：注入"并入目标"指令 —— *用 `update_goal`（`action="edit"`）把这条新需求
+   并进既有 objective，保留旧内容与【任务清单】，并把新需求拆成条目追加；别的什么都别做*。
+   模型没并的话，**轮末兜底会按你的原话追加进目标**，目标继续停在峰期等谷期；
+3. **没有目标（或目标已完成）时**：注入"只回一两句话确认收到、别开工"的指令；
+4. 无论哪种，这一轮的**后续步骤立刻被拦**，目标照旧停在峰期。
 
-So repeated messages keep accumulating into the same goal (measured 2026-10-29: previously they were only
-acknowledged, never merged), while no work secretly starts.
+也就是说：消息一定落地、**并且连续发也会持续并入同一个目标**（2026-10-29 用户实测反馈：之前只确认不并入），
+但活不会偷偷开跑。
 
-> Why this is required (measured 2026-10-13): the host treats a `pre-step` `reject` as **discarding
-> every message that step claimed** (`dsh-agent-loop`:
-> `if (decision.kind === 'reject') { turnEnds = {kind:'blocked'}; return false }` — messages are only
-> written to the session log inside `step()`). A step carrying human text therefore must never be
-> rejected outright: that was exactly the *"picked D, typed a long message, it vanished the instant I
-> sent it"* report, whose session log showed only `turn/start → turn/end(blocked)` with no
-> `step/start` in between.
+> 为什么必须这么做（2026-10-13 实测的 bug）：宿主对 `pre-step` 返回的 `reject` 的语义是
+> **丢弃这一步 claim 到的全部消息**（`dsh-agent-loop`：`if (decision.kind === 'reject') { turnEnds = {kind:'blocked'}; return false }`，
+> 消息只在 `step()` 里才会写进 session 日志）。所以"带人类文本的步骤"绝不能直接 reject ——
+> 那正是当时"选 D 打了一大段字、发送瞬间就丢"的原因（会话日志里只剩
+> `turn/start → turn/end(blocked)`，中间连 `step/start` 都没有）。
 
-## What happens to what I typed when I pick B?
+## 选 B 之后，我刚发的那段话去哪了？
 
-Rejecting the step outright used to throw your message away: nothing ever read it, the turn simply
-never ran, and the valley resume had no goal to bring back. When the session has **no goal yet**, the
-gate performs a **goal handoff** instead:
+原来的行为是直接拒掉这一步 —— 于是没人读过你发的内容，这一轮等于白扔，谷期恢复时也没有
+任何目标可以"继续"。当会话**还没有目标**时，闸门改做**目标交接**：
 
-1. The step is allowed, with one extra plugin-authored instruction appended to your message:
-   *understand the user's request, decompose it into an objective, call `create_goal`, and do nothing
-   else.* Your original message is preserved verbatim — the instruction is added beside it.
-2. As soon as a goal exists, the gate blocks it with the usual ownership marker and rejects the step,
-   so no actual work runs at peak rate.
-3. If the model does not create a goal within `goalSetupMaxSteps`, the gate creates one itself from
-   your message text (verbatim, prefixed with a note to decompose it later), so the content cannot be
-   lost either way.
+1. 放行这一步，并在你的消息**旁边**追加一条插件指令：*理解用户上一条消息，把需求拆解成
+   objective，调用 `create_goal`，别的什么都别做*。你原本的消息**原样保留**，不是被替换掉。
+2. 目标一建立，闸门立刻用归属标记把它 block 掉并拒绝本步，所以峰期不会真跑活。
+3. 如果模型在 `goalSetupMaxSteps` 步之内没建出目标，闸门会**用你消息的原话**自己建一个
+   （前面加一句"进入谷期后请先拆解再执行"），所以内容无论如何都丢不了。
 
-### With a goal already paused, the new message is *merged*, not dropped
+> 2026-10-30 补：**已经选了「观望」而本会话还没有目标**时，也会直接走上面的目标交接
+> （不再只回一句"收到"）。所以新对话里点完观望发一句话，就会建出带【任务清单】的目标，
+> 到谷期再干活；「✂ 拆解目标」按钮只在**已有目标且还没有清单**时出现 —— 新对话看不到它是正常的。
 
-It used to reject the step outright, so anything you typed while paused was read by nobody and landed
-nowhere. Now the gate allows one step and appends one instruction: *understand the user's new message,
-merge it into the existing goal with `update_goal` (`action="edit"`), keeping the old content and
-acceptance criteria, and do nothing else.* The goal then stays paused — `edit` does not change the
-phase, so it is never woken early.
+### 已有被暂停的目标时：这句新话会被**并入**该目标
 
-If the model does not merge it within `goalSetupMaxSteps`, or the turn simply ends, the gate appends
-your words to the goal objective itself (marked `追加需求 · <time>`) and keeps the goal blocked, so
-neither path loses the message. There is one more subtle way to lose it: **you type another message
-before the merge finishes** (the turn is interrupted). That interrupted message is appended to the
-goal verbatim first, and only then does the new turn proceed normally.
+原来的行为是"直接把这一步拒掉" —— 你在暂停期间补的那句话，没人读过、也没并进任何地方，等于丢了。
+现在的行为：**先放行一步**，并追加一条指令 —— *理解用户这条新消息，用 `update_goal`
+（`action="edit"`）把它并入既有目标的 objective，保留旧内容与验收口径，别的什么都别做*；
+合并完成后该目标**继续停在峰期**（`edit` 不改 phase，所以不会把它弄醒）。
 
-The handoff is also closed at **turn end** (`agent/turn-stopping`), for the case where the turn simply
-ends: if the model did create a goal the gate blocks it right there (no ≤30s poll window for a goal
-round to slip through), and if it did not, the gate creates one from the words you typed.
+模型在 `goalSetupMaxSteps` 步内没并进去、或这一轮直接结束，闸门会**按你的原话**追加到目标
+objective 末尾（带 `追加需求 · 时间` 标记），目标同样保持 blocked —— 两条路都不会丢内容。
 
-The valley resume then re-arms that goal and the work continues. Set `goalHandoff: false` to go back
-to the plain reject.
+还有一种更隐蔽的丢法：**这一轮还没并完你就又发了一句**（回合被打断）。被中断的那句同样会先
+按原话追加进目标，再让新回合走正常流程。
 
-## How many tasks were decomposed, and how far did it get?
+交接还会在**轮末**（`agent/turn-stopping`）收口，专门堵"这一轮就这么结束了"的情况：
+模型已经建好目标 → 闸门就地阻塞，不给"≤30s 轮询窗口"留缝；模型没建 → 闸门用你打的那段话建一个。
 
-When a goal is created, the gate requires the model to put a **fixed-format** task checklist in the
-objective:
+之后谷期到点，插件 resume 这个目标，活接着干。想退回旧的"直接拒绝"行为，把
+`goalHandoff` 设成 `false`。
+
+## 拆解了几个任务、完成到哪（任务清单）
+
+建目标时闸门会要求模型在 objective 里写一份**固定格式**的任务清单：
 
 ```
 【任务清单】
-- [x] 1. write the requirements doc — 验收：review passed
-- [ ] 2. implement and self-test — 验收：smoke green
+- [x] 1. 出需求文档 — 验收：评审通过
+- [ ] 2. 实现并自测 — 验收：smoke 全绿
 ```
 
-* **Why the objective**: dsh's native `todo_write` list is **wiped at every turn start** (the
-  `turn/start` branch in `dsh-tool-todo/lib/index.js` returns `null`), and plan mode is an
-  approve-the-plan gate rather than a progress board. The objective survives across rounds and is
-  what you can see in the goal view.
-* **Check progress any time**: `tariff_gate status` parses it —
-  `任务清单：已完成 2/4　剩余 2　进行中：3. …` (structured values in the tool result's `tasks` field).
-* **Picking B at peak** to add a requirement now also requires the model to **split the new
-  requirement into checklist items** and keep the `[x]` marks already earned.
-* **Heading-tolerant parser**: any `【…清单…】` heading counts (e.g. `【任务清单】`,
-  `【已完成的清单项（…）】`); every `- [ ]` / `- [x]` line inside is counted. Measured 2026-10-28:
-  the user asked the model to tick finished items, the model rewrote the objective under a renamed
-  heading, the old exact-match parser saw 0 items, and the panel claimed "尚未拆解" — the user
-  concluded the goal had never been decomposed. Now it renders `3/6` correctly.
-* **Completed but no checklist**: the panel says "已完成（没有留下任务清单）" instead of the
-  misleading "下一步会先分析并列出任务".
+- **为什么放在 objective 里**：dsh 原生的 `todo_write` 清单在每轮开头会被**清空**
+  （`dsh-tool-todo/lib/index.js` 的 `turn/start` 分支返回 `null`），plan mode 是"先批方案再动手"
+  的审批闸门而不是进度看板，而 objective 是**跨轮持久**、且在目标视图里能看到的东西。
+- **随时看进度**：`tariff_gate status` 会把清单解析出来 ——
+  `任务清单：已完成 2/4　剩余 2　进行中：3. 实现并自测 — 验收：smoke 全绿`（结构化字段见返回值的 `tasks`）。
+- **峰期选 B 追加需求**时，并入指令会要求把新需求**也拆成条目追加进清单**，并保留已完成项的 `[x]`。
+- **标题不挑**：解析器认任何「含『清单』二字」的 `【…】` 段落头，例如 `【任务清单】`、
+  `【已完成的清单项（据产物核对）】`；里面的 `- [ ]` / `- [x]` 行都会被统计。
+  2026-10-28 实测：用户让模型"把已完成的标记完成"，模型重写 objective 时把标题改成了
+  `【已完成的清单项（据产物/代码核对）】`，旧实现只认精确标题 ⇒ 清单变 0 条 ⇒ 面板显示"尚未拆解"，
+  用户就以为"没帮我拆解"。现在标题变了也能正确显示 `3/6`。
+- **已完成却没有清单**时，面板会显示「已完成（没有留下任务清单）」，而不是误导性的"下一步会先分析并列出任务"。
 
-### Default is "undecomposed" — decomposition happens only when you click it
+### 默认「待拆解」，点一下才真的拆
 
-The gate never pretends to decompose for you. While a goal has no checklist (a **completed** goal counts too — that is exactly when a rewritten objective loses it), the conversation-header
-dropdown shows a **「✂ 拆解目标」** button:
+闸门**不会**替你假装拆解。目标还没有清单时（**已完成的目标也算** —— "清单被模型改掉"最常发生在已完成的目标上），
+会话头部胶囊的下拉里会出现 **「✂ 拆解目标」** 按钮：
 
-1. click it → `POST /tariff-gate-tasks/decompose {session}`; the button turns into "✓ 已排队拆解（下一步生效）";
-2. the session's **next step** is let through once with an instruction: *read the current objective →
-   call `update_goal` (`edit`) to write the `【任务清单】` items (`- [ ] N. <task> — acceptance:`),
-   deleting nothing → end the turn*;
-3. that step **only writes the checklist, never does the work**; the goal stays paused until the cheap
-   window, then executes against the checklist;
-4. the pending flag clears after that one delivery, so it does not open up every step.
+1. 点一下 → `POST /tariff-gate-tasks/decompose {session}`，面板显示「✓ 已排队拆解（下一步生效）」；
+2. 该会话**下一个步骤**会被放行一次，并注入指令：*读当前 objective → 调用 `update_goal`（`edit`）把需求拆成
+   `【任务清单】`（`- [ ] N. <任务> — 验收：<口径>`，旧内容一字不删）→ 结束本轮*；
+3. 这一步**只写清单、不做实际工作**；峰期写完目标照旧停在峰期；已完成的目标只是补一份清单、不会重跑；
+4. 落地一次后排队标记清除，不会每步都放行。
 
-It also works while the session is held (B/defer): the decompose channel outranks the plain
-"just acknowledge" path.
+被 hold（观望/defer）时点它同样有效 —— 拆解通道优先于"只确认收到"。
 
-> Added 2026-10-30: a **completed** goal also absorbs new messages now (previously only unfinished ones
-> did, so a completed goal with a rewritten objective just answered "收到"). Merging only extends the
-> objective/checklist; it never re-runs a completed goal — say "继续" to start the work again.
+> 2026-10-30 补：**已完成（complete）的目标也会并入新消息**（之前只对未完成目标生效，
+> 导致"目标已完成、清单被改掉"时再发一句话只收到"收到"）。并入只补内容与【任务清单】，
+> **不会让已完成的目标自动重跑** —— 想接着干，说一句「继续」（新建目标 / 重新激活）即可。
 
-> Added 2026-10-30 (evening): picking **hold** in a session with **no goal yet** now performs the goal
-> handoff (the model must create a goal carrying a `【任务清单】`) instead of merely acknowledging — so a
-> brand-new conversation can "note it now, work in the cheap window". The `✂ 拆解目标` button only shows
-> once a goal exists without a checklist, so not seeing it in a fresh conversation is expected.
+## 先分析、列任务、再执行（对所有目标都生效）
 
-## Analyze → list the tasks → then execute (applies to every goal)
+不管目标是谁建的 —— 闸门交接建的、你手动 `create_goal` 建的、别的插件建的 —— 只要它的 objective 里
+**还没有** `【任务清单】` 段落，闸门就会在放行的那一步追加一次提醒：*先把需求分析清楚 → 把任务拆成清单
+写进 objective（`update_goal` 的 `edit`）→ 然后才按清单执行*。
 
-However the goal was created — by the gate's handoff, by you calling `create_goal`, by another plugin — as
-long as its objective has **no** `【任务清单】` section yet, the gate appends one reminder on the step it lets
-through: *analyze the requirement first → write the decomposed checklist into the objective (via
-`update_goal`'s `edit`) → then execute against that checklist*.
+- **软提醒，不拦执行**：不阻塞、不弹问答；每个目标每个回合最多一次；清单一旦出现就自动不再出现。
+- **不叠加**：目标交接 / 追加需求并入那两步有各自的单用途指令（"只建目标"、"只并入"），此时不会再加
+  这条提醒 —— 否则两套要求会互相打架。
+- **关掉它**：`planFirst: false`。
 
-* **Soft nudge, never a block**: no gate, no question; at most once per goal per turn; it disappears on its
-  own once the checklist exists.
-* **Never stacked**: the handoff and merge steps carry their own single-purpose instructions ("only create
-  the goal", "only merge this"), so this reminder is suppressed there — otherwise the two contradict each
-  other.
-* **Turn it off**: `planFirst: false`.
+### 完成前先过清单（`requireChecklistOnComplete`，默认开）
 
-**Where it shows** (one data source, two surfaces): a **progress chip in the Session header**, to the right of
-the shipped 智能团队 / 创造模式 controls (`📋 2/5` / `📋 待拆解` / `⛔ 需要你处理` / `⏸` / `✅`; hover for the task
-in progress, **click to drop down** this session's checklist), and the full-page panel behind the ⏱ icon in the
-left rail (the board across all sessions). Each checklist item shows its title on one line and its detail
-(`验收：…`) on the next, with a divider between items; finished tasks get a leading `✓` (**no strikethrough**).
-A goal with no checklist yet shows "待拆解" instead of being hidden.
+目标状态 `phase` 和 objective 里的【任务清单】是**两份独立数据**：`update_goal(action="complete")`
+不会检查清单，所以模型可以"一条都不勾就宣布完成"，面板就会显示 `已完成 / 0/N` 这种自相矛盾。
 
-> Added 2026-11-06 (after a desktop update made the chip "disappear"):
-> · The chip is **always present** — with no goal and an `ask` policy it shows `📋 峰谷` (the old build returned
->   `null` and hid the whole chip, which read as "the plugin is gone").
-> · Render failures are **visible**: the slot shows `⚠ 峰谷面板异常` and logs `[tariff-gate]` to the Console,
->   instead of silently rendering nothing.
-> · After a desktop upgrade, hit **Ctrl+R** first (client bundles are revisioned); if it is still missing, send the
->   Console errors.
+闸门在目标变成 `complete` 后的**下一步**打回一次，注入"完成前先过清单"指令，要求：
 
-## Blocked goals: loud, and explicit about what YOU must do
+1. 逐条核对未勾项：**确实做完的**改成 `- [x]`（其余内容原样保留）；
+2. **确实没做的**：**保持 `- [ ]`**，可在行尾注明"待办"、或在 objective 末尾新增【暂不实施】段落登记原因；
+   **禁止**把没做的写成 `- [x]`，也**禁止**把未完成条目从【任务清单】里删掉/搬走来"凑成全勾"；
+3. 清单里只要有 `- [ ]` 就不许保持"完成"——恢复为进行中让谷期继续做；全部 `- [x]` 才允许完成。
 
-When someone other than the gate (the model itself, or you) blocks a goal, the plugin requires the
-outstanding human work to go into a `【需要你做什么】` section of the objective: **one line per item, each
-stating what to do + the exact command or file path + the expected result**:
+节流：同一 revision 最多打回 **2 次**（防止模型不改导致死循环）；模型改过 objective（revision 变）后
+若仍"完成但未勾完"，会重新计数。**关掉**：`requireChecklistOnComplete: false`（那就只剩面板 ⚠ 提示）。
+
+> 2026-11-06 实测修正：旧版指令允许"写明原因即可"，结果模型选择**把未做项改成 `[x]` 并写"暂不实施"**、
+> 或**把未做项搬进【暂不实施】**来凑"全完成"。1.8.15 起：
+> · 指令明确禁止上述两种做法（未做项必须留在清单里保持 `- [ ]`）；
+> · 面板会统计 **假完成**（勾着却写着"暂不实施/未做/待后续"）与 **搁置项**（【暂不实施】段落），
+>   胶囊文案变成 `⛔ 已完成·N 条假完成` / `⚠ 已完成·搁置 N`，不再显示干净的 ✅。
+
+### 「🧾 核对清单」按钮（1.8.16）
+
+宿主 `dsh-tool-goal` 的权限设计：`create / edit / pause / resume` **只在"人类轮次"可用**
+（`hasDirectHumanInput` 要求本轮里有一条 `source.kind === "user"` 的消息），`complete / blocked` 才允许
+当前目标轮次自动执行。所以自动复跑时模型改不了清单，必须有人说一句话。
+
+面板下拉里加了 **「🧾 核对清单」** 按钮（有未勾项时出现）：
+
+1. 点击 → `POST /tariff-gate-tasks/reconcile {session}`；
+2. 宿主用 `agent.followup(createUserMessage({ source: { kind: 'user' } }))` **替人发一条用户消息**，
+   内容就是"按清单如实核对：做完的勾上、没做的保持未勾并注明原因、别凑全勾"；
+3. 于是这一轮算人类轮次，模型可以合法 `update_goal(edit)` 改清单 —— **手动发一句话效果完全相同**，
+   按钮只是省去打字。
+
+### 闸门暂停时的策略显示（1.8.17）
+
+阶段切换/重启会清空 `sessionPolicies`（策略回到 ask），但目标的 `blocked` 状态是持久的 ——
+于是会出现"胶囊写着 ⏸ 峰期已暂停，面板却显示 当前：❓ 逐步询问"的矛盾。1.8.17 起：
+
+- 目标 `ownedByGate`（blocked 且 code=`tariff-gate-peak`）时，策略区顶部显示
+  **"⏸ 目标已被闸门暂停（峰期暂停）：进入谷期会自动继续，无需你操作。下面三态只影响未来峰期的询问方式"**；
+- "当前：…" 一行改为 **"当前：⏸ 峰期已暂停（闸门）—— 谷期自动继续；下面的「X」只对未来峰期生效"**。
+
+### 「不可执行项」的合法出口（1.8.18）
+
+2026-11-18 现场：某目标清单第 8 项写的是"去勾**另一个目标** `goal-958bca41` 的清单"，但那个目标已失效，
+`update_goal` 直接返回 **`stale goal ref`** —— 这条永远勾不上；而 1.8.15 的"禁止移出清单/禁止假完成"
+又让它只能干耗，面板一直提示"还有 1 项没勾"。
+
+1.8.18 起核对指令明确区分两种情况：
+
+| 情况 | 允许做法 | 禁止 |
+|---|---|---|
+| 没做完、但**能执行** | 保持 `- [ ]`、写明待办 | 标 `[x]`、从清单里删/搬走 |
+| **客观不可执行**（stale goal ref、依赖已取消） | 移入 objective 末尾【暂不实施】+ 写明 **原因 + 证据**；可保持"完成" | 标 `[x]`；**必须给证据**，不许拿它当"删掉难做的项"的捷径 |
+
+面板照旧统计【暂不实施】条目并显示 **`⚠ 已完成·搁置 N`**，所以"搁置"永远是可见的，不会被伪装成"全完成"。
+
+> 更根本的建议：清单条目要写**做什么 + 验收**，不要写"去改某个 goal id"——跨目标的事应由新目标承接。
+
+
+
+**展示**（同一份数据，两处可见）：**会话头部标题行右侧的进度胶囊**（排在官方「智能团队 / 创造模式」右边；
+`📋 2/5` / `📋 待拆解` / `⛔ 需要你处理` / `⏸` / `✅`，悬停看"进行中"那条，**点一下在下方下拉**展开本会话清单），
+以及左栏 ⏱ 的**整页面板**（全部会话的看板）。清单里每条任务一行标题、下一行是明细（`验收：…`），
+条与条之间有分割线；完成的任务前面打 `✓`（**不打横线**）。
+
+> 2026-11-06 补（桌面版更新到 0.2.2 后"面板消失"的教训）：
+> · 胶囊**常驻**：即使本会话没有目标、策略还是 ask，也会显示 `📋 峰谷`（旧版会 `return null` 整个隐藏，
+>   更新后用户以为插件没了）。
+> · 渲染异常**可见**：组件出错时显示 `⚠ 峰谷面板异常`（并在 Console 打 `[tariff-gate]` 日志），不再静默消失。
+> · 若升级后看不到胶囊：**重载桌面版窗口**（菜单「应用 → 重新加载」，或完全退出再打开；桌面版没有 Ctrl+R），
+>   客户端 bundle 有 revision 缓存，重载后才会取新代码；仍看不到就把 Console 报错发出来。
+> · **下拉被遮挡**：0.2.2 起 `conversation.session.header.actions` 所在的头部容器会裁剪溢出内容
+>   （契约原文：*overlays must portal*）。1.8.9 起下拉改为 `ReactDOM.createPortal(..., document.body)`，
+>   并相应把"点外部关闭"判断补上"下拉内部不算外部"。
+> · **窄窗口"太靠左/显示不全"**：1.8.10 起下拉宽度 = `min(680, 视口宽-16)`，左边界钳制在
+>   `[8, 视口宽-宽度-8]`，改用 `left` 定位 —— 旧版"右对齐 + 固定 680"在窄窗口会把框顶出屏幕左侧。
+
+
+## 阻塞时：显眼，而且明确告诉你"需要你做什么"
+
+目标被**别人**（模型自己 / 你）阻塞时，插件会要求把待办写进 objective 的 `【需要你做什么】` 段落：
+**每条一行，且每条都要写清 做什么 + 确切命令或文件路径 + 期望结果**：
 
 ```
 【需要你做什么】
-- run SQL: D:\sql\fix-report.sql (expected: report gains 3 rows)
-- restart the desktop app (expected: the new code loads)
-- run node scripts/migrate.mjs
+- 跑 SQL：D:\sql\fix-report.sql（期望：report 表多出 3 行）
+- 重启桌面版（期望：新代码生效）
+- 执行 node scripts/migrate.mjs
 ```
 
-The two kinds of blocking stay visually distinct:
+展示上把两种情况**区分开**：
 
-| Case | Header chip / full-page panel |
+| 情况 | 头部进度胶囊 / 整页面板 |
 | --- | --- |
-| **the gate's peak pause** | `⏸ 峰期已暂停（谷期自动继续，无需你操作）` — amber, nothing for you to do |
-| **stuck on a human** | `⛔ 需要你处理` — red edge, with the reason and a **monospace to-do list** you can copy from |
-| not written yet | shows `⛔ 需要你处理（还没写清）`; message once and the plugin nudges the model to fill it in |
+| **闸门的峰期暂停** | `⏸ 峰期已暂停（谷期自动继续，无需你操作）`（琥珀色） |
+| **卡在人身上** | `⛔ 需要你处理`（红边）+ 原因 + **等宽字体待办清单**（命令/路径可照抄） |
+| 还没写清 | 显示「⛔ 需要你处理（还没写清）」；你发一句话时插件会提醒模型补写 |
 
-**One item done = one item updated** (no need to wait for the rest): to-do items carry a checkbox — when you
-finish one, that line becomes `- [x] …` (kept as a record) and the item **leaves the pending list**, counted
-as `✓` in the `🙋 人工 n/m` summary. The goal stays blocked while any item is open, and only the **last** one
-unblocks it. Just say so in the conversation ("ran it" / "restarted") — the plugin then nudges the model to
-**reconcile item by item** (list the open items, change only the line you confirm), so "I did it but the status
-never moved" cannot happen silently.
+**完成一个就更新一个**（不必等全部完成）：待办支持勾选态 —— 做完一项就把那一行改成 `- [x] …`（保留作记录），
+完成的项随即**从待办清单里移出**、以 `✓` 计入 `🙋 人工 n/m` 摘要；只要还有未完成项，目标就继续阻塞，
+**最后一项完成**才解除阻塞继续干活。你做完某项后在会话里说一声（"跑完了 / 重启好了"）即可 ——
+插件会提醒模型**逐项对账**（把未完成清单列给你、只改你确认的那一行），避免"你做完了但状态没更新"。
 
-`tariff_gate status` also reports `需要你处理：N 个目标 …`.
+`tariff_gate status` 也会多报一行：`需要你处理：N 个目标 …`。
 
-> ⚠ **A block the gate did not create is never auto-resumed at the cheap window.** The valley `resume`
-> only claims goals carrying the gate's own marker (`blockedReason.code = tariff-gate-peak`); goals
-> blocked by a human or by the model (e.g. "waiting for a restart", "missing permission") stay blocked
-> through the cheap window — you resume them yourself (goal view) or say "继续" in the session.
-> Measured 2026-10-28 ("why didn't it run automatically at the cheap window?"), so now
-> **`tariff_gate status` says so explicitly**, and the panel's blocked banner carries the same hint.
+> ⚠ **不是闸门停的阻塞，谷期不会自动恢复。** 谷期的自动 `resume` 只认闸门自己的指纹
+> （`blockedReason.code = tariff-gate-peak`）；人/模型自己停的目标（例如"等人工重启""等权限"）
+> 属于**非闸门阻塞**：到谷期它仍会保持阻塞，需要你在目标里点恢复、或在本会话说一句「继续」。
+> 2026-10-28 用户实测踩到过这个坑（"为什么谷期了没有自动运行"），所以现在：
+> **`tariff_gate status` 会明说「谷期不会自动恢复，需要手动恢复」**，面板的阻塞横幅也会给出同样的提示。
 
-## Why the pause survives a restart
+## 为什么暂停能扛住重启
 
-A naive implementation calls `goals.pause()` and remembers the paused goals in memory. Restart dsh
-during peak and that memory is gone: the goal stays paused forever and the task never resumes.
+朴素做法是 `goals.pause()` 然后把"我停过哪些"记在内存里。峰期重启 dsh，内存没了，
+目标就永久卡在 paused，再也不会自动继续。
 
-Instead this plugin blocks the goal with a **durable ownership marker**:
+本插件改用**持久归属标记**阻断：
 
 ```js
 goals.block(agent, { id, revision }, { code: 'tariff-gate-peak', message: '…' })
 ```
 
-`blockedReason` is written into the session log, so after any restart the plugin can find exactly
-the goals *it* stopped (`phase === 'blocked' && blockedReason.code === 'tariff-gate-peak'`) and
-resume them at the next valley. Goals paused or blocked by a human are never touched, and a goal
-the user manually resumes during peak is exempted for that session once they pick **A**.
+`blockedReason` 会写进会话日志，所以重启后插件能精确认出**自己停过的**那些目标
+（`phase === 'blocked' && blockedReason.code === 'tariff-gate-peak'`）并在下个谷期恢复。
+人类自己暂停/阻断的目标绝不碰。
 
-## Install
+## 安装
 
-The plugin is a normal Cordis host-plane row. It reads the process-wide `agents`/`goals` registries
-and listens to `agent/pre-step` for **every** agent, so it belongs in the **host composition**, not
-in an agent preset (a preset copy would be per-session and would collide on the second mount).
+它是普通的 Cordis **宿主平面**行：读的是进程级 `agents`/`goals` 注册表，并监听**所有** agent 的
+`agent/pre-step`，所以要放宿主组合，不能放 agent preset（放 preset 会变成每会话各管各的，
+且第二次挂载会撞服务名）。
 
-1. Put the package in the profile's module graph:
+1. 把包放进 profile 的模块图：
 
    ```sh
-   # from a registry
-   dsh plugin --profile web add dsh-tariff-gate
-   # or from a local checkout
-   dsh plugin --profile web add link:/path/to/dsh-tariff-gate
+   dsh plugin --profile web add dsh-tariff-gate          # 来自 registry
+   dsh plugin --profile web add link:/path/to/本仓库       # 来自本地 checkout
    ```
 
-2. Add one row to the profile patch layer — `${DSH_HOME:-~/.dsh}/profiles/<profile>/cordis.patch.yml`:
+2. 在 profile 的 patch 层插入一行 —— `${DSH_HOME:-~/.dsh}/profiles/<profile>/cordis.patch.yml`：
 
    ```yaml
    - insert:
@@ -271,25 +298,24 @@ in an agent preset (a preset copy would be per-session and would collide on the 
          name: dsh-tariff-gate
    ```
 
-   Editing this file is picked up **live** when the profile sets `"patchReload": "live"` (the
-   shipped `web` profile does). The plugin source itself is a normal ES module, so a *code* change
-   needs a dsh restart.
+   profile 设了 `"patchReload": "live"`（自带的 `web` profile 就是）时，改这个文件**热生效**。
+   插件源码本身是普通 ES module，**改代码要重启 dsh**。
 
-3. Optional — configure it by adding a `config` block to that same row (see below).
+3. 可选：给这行加 `config` 覆盖默认值。
 
-## Configuration
+## 配置
 
-Every field has a default, so the row can carry no `config` at all.
+每个字段都有默认值，所以整行可以不写 `config`。
 
-| Key | Type | Default | Meaning |
+| 键 | 类型 | 默认 | 含义 |
 | --- | --- | --- | --- |
-| `enabled` | boolean | `true` | `false` registers nothing at all |
-| `valleyWindows` | string[] | `['12:00-14:00', '18:00-09:00']` | cheap windows, `"HH:MM-HH:MM"`, local time, half-open. An end earlier than the start wraps midnight |
-| `pollMs` | number | `30000` | how often the clock is checked |
-| `askTimeoutMs` | number | `120000` | unanswered prompt falls back to B |
-| `startupGraceMs` | number | `0` | startup grace: **0 = never silent** (message right after a restart and you still get the A/B/C prompt). Set a positive value such as `15000` to stay quiet for a while after start |
-| `goalHandoff` | boolean | `true` | picking B in a session with no goal runs the goal handoff above instead of discarding the turn |
-| `goalSetupMaxSteps` | number | `3` | how many steps the handoff may use to understand + create the goal before the gate creates one itself |
+| `enabled` | boolean | `true` | 置 `false` 则什么都不注册 |
+| `valleyWindows` | string[] | `['12:00-14:00', '18:00-09:00']` | 谷期窗口，`"HH:MM-HH:MM"`，本地时间，左闭右开；结束早于开始表示跨午夜 |
+| `pollMs` | number | `30000` | 峰谷检查间隔 |
+| `askTimeoutMs` | number | `120000` | 无人应答则按 B |
+| `startupGraceMs` | number | `0` | 启动静默期：**默认 0 = 不静默**（峰期内重启后马上发消息也会弹 A/B/C）；配成正数（如 `15000`）可让重启后先安静一会儿 |
+| `goalHandoff` | boolean | `true` | 没有目标的会话选 B 时，走"先建目标再阻塞"的目标交接，而不是把这一轮丢掉 |
+| `goalSetupMaxSteps` | number | `3` | 目标交接最多用几步来"理解 + 建目标"，超时由闸门自己建 |
 
 ```yaml
 - insert:
@@ -302,83 +328,95 @@ Every field has a default, so the row can carry no `config` at all.
         askTimeoutMs: 300000
 ```
 
-The gate is evaluated in **process-local time**; run dsh under the billing timezone (`TZ=…`) if the
-two differ.
+峰谷按**进程本地时间**判定；若计费时区不同，请用 `TZ=…` 启动 dsh。
 
-## Observability
+## 可观测
 
-**`tariff_gate` model tool** — the model (or you, by asking it) can inspect and steer the gate:
+**`tariff_gate` 模型工具**：`status` 查状态 / `pass` 本会话峰期放行 / `defer` 观望到谷期 /
+`auto` 清除手动策略。
 
-| `action` | Effect |
-| --- | --- |
-| `status` | current phase, next boundary, effective windows, this session's policy, intercepted step count, goals the gate paused |
-| `pass` | this session runs freely for the rest of the peak window |
-| `defer` | this session holds until the valley; it also clears the pass and **immediately** pauses the session's running goal (peak pause) and blocks the rest of the turn |
-| `auto` | drop this session's manual policy and go back to asking |
+> **选了 A 又想切回 B（谷期再跑）？** 说一句"切回 B / 谷期再跑"即可（模型调 `tariff_gate action=defer`）：
+> `defer` 会**立刻**把本会话正在跑的目标停成"峰期暂停"、并拦掉本回合的后续步骤，到谷期自动恢复继续。
+> 想继续梭哈就 `action=pass`；想恢复"每步都问"就 `action=auto`。
 
-> **Picked A and want B instead?** Just ask to "hold until valley" (or call `tariff_gate action=defer`):
-> it clears the pass, stops the running goal right away, and the valley tick resumes it. `pass` runs freely
-> again for the rest of the peak window; `auto` goes back to asking on every step.
+**状态文件**：`${DSH_HOME:-~/.dsh}/tariff-gate-state.json`，在启动、峰谷切换、每次决策与每次轮询时重写。
+里面有 `preStepSeen`（证明拦截器活着）、`lastPreStep`、目标表（含 `ownedByGate` 标记）与决策流水；
+`holdDeliverSessions` 列出"被 hold 但本回合已把消息落地过一次"的会话（只放行第一步，后续步骤照旧拦）；
+`sessionPolicies` 是各会话的手动策略（`pass` / `defer`，没列出的默认 `ask`）——面板单选组读的就是它。
 
-**State file** — `${DSH_HOME:-~/.dsh}/tariff-gate-state.json` is rewritten on start, on every phase
-change, on every decision and on each poll: current phase, `preStepSeen` (proof the interceptor is
-live), `lastPreStep`, the goal table with each row's `ownedByGate` flag, and a rolling decision log.
+## 注意事项
 
-## Caveats
+- **子 agent 无法被询问**（受控子进程没有人类应答者），此时**放行**而不是死锁委派；错误与决策都记进状态文件。
+- **A 只覆盖自己的会话**：只恢复本会话被停的目标，不替别的会话做决定。
+- **B 只压住一轮**，不锁死整个会话；下一个人工回合会重新询问。没有目标时会先做目标交接，再阻塞。
+- **自动目标轮只静默暂停，绝不弹问答**：整轮消息都来自 goal 驱动器的轮次没有人在键盘前，
+  闸门直接 block 目标，而不是弹 A/B/C 去问一个不在场的人。
+- **C 覆盖一整轮，不是一步**：本轮剩下的步骤全部放行不再问，下一轮（含 goal 自动续跑的轮次）重新询问。
+- **面向用户的文案默认中文**，全部集中在 `lib/gate.js` 顶部的 `STRINGS` 块；选项 label 可自由改写
+  （识别顺序优先按选项顺序，其次按开头 A/B/C）。
 
-- **Subagents cannot be asked** — an owned child has no human answerer, so `userQuestions.ask`
-  rejects and the step is allowed (fail-open) rather than deadlocking a delegation. Both the prompt
-  error and the decision are recorded in the state file.
-- **A only covers its own session.** Picking A resumes the goals *that session* had paused; other
-  sessions keep waiting for their own decision.
-- **B holds one turn, not the session.** It rejects the current turn (after the goal handoff, when
-  one is needed) and pauses the goal. The next human turn asks again, so choosing B once does not
-  lock the session out of peak forever.
-- **Automatic goal rounds are paused silently, never prompted.** A turn whose messages all come from
-  the goal driver has no human at the keyboard, so the gate blocks the goal instead of asking A/B/C.
-- **C covers one turn, not one step.** Every remaining step of the current turn runs without asking;
-  the next turn asks again — including an automatic goal round.
-- **User-facing strings are Chinese by default.** They all live in one `STRINGS` block at the top of
-  `lib/gate.js`; option labels may be re-worded freely (the answer is matched by option order
-  first, then by a leading `A`/`B`/`C`).
-
-## Development
+## 开发
 
 ```sh
-node test/smoke.mjs
+npm test        # = node test/smoke.mjs && node test/policy-http.mjs
 ```
 
-The smoke test drives the plugin with a fake host context — no dsh process needed — and covers the
-`Config` defaults, `defineTool` schema validation, peak blocking, valley resuming, the refusal to
-touch goals owned by someone else, all pre-step paths (A, B, C, valley, startup grace, automatic goal
-rounds), and the goal handoff end to end: original message preserved, goal blocked on creation, and
-the from-your-own-words fallback when the model never creates one.
+`test/smoke.mjs` 用假宿主上下文驱动插件，不需要 dsh 进程，共 **70 组断言**，覆盖：`Config` 默认值、
+`defineTool` schema 校验、峰期阻断、谷期恢复、不碰他人目标、pre-step 各条路径（A / B / C / D / 谷期 /
+启动静默期 / 自动目标轮 / `defer` / hold 期间消息落地），目标交接全链路（原话保留 → 目标建立即阻塞
+→ 模型不建时按原话兜底 → 轮末收口），**会话策略路由**（`/policy` 的 ask / pass / defer 三态），
+以及**文件编码防回归**（组 25：任何文件带 UTF-8 BOM 就失败）。
 
-### Injecting a message into a step
+### ⚠ 改文件别用 PowerShell 5.1 的 `Set-Content -Encoding utf8`
 
-The goal handoff appends one plugin-authored user message to the pre-step decision (`await next()`
-first, then extend `decision.messages`). Two rules decide whether it survives:
+2026-10-29 实测事故：用 **Windows PowerShell 5.1** 的 `Set-Content -Encoding utf8` 改文件，会写成
+**UTF-8 with BOM**。插件管理器的 `JSON.parse` 不吞 BOM，于是读 `package.json` 直接失败：
 
-- **The source kind must be producer-owned.** Session format v4 *refuses* the retired
-  `{ kind: 'plugin', plugin: 'x' }` wrapper — it throws
-  `SessionFormatError: format v4 message requires a producer-owned source kind`. Use the producer's
-  own kind: `{ kind: 'tariff-gate', form: 'snapshot', sections: [...] }`, mirroring what
-  `dsh-time-context` does on this same channel. `test/smoke.mjs` guards this (`kind` must never be
-  `'plugin'`).
-- **Extend, never replace.** Returning `{ kind: 'enter' }` without calling `next()` skips every
-  downstream pre-step listener (session-reference, time-context, …).
+```
+error.diagnostic: "Unexpected token '﻿', \"﻿{\n  \"name\"... is not valid JSON"
+```
 
-### Reloading without a restart
+后果：该 bundle 被判 `availability: missing`、`rows: []` ⇒ **宿主不加载插件、界面显示"未安装"**，
+而文件明明还在。当次受影响的 5 个文件：`client/panel.js`、`lib/gate.js`、`lib/index.js`、
+`package.json`、`README.md`（`.js` 里 Node 会剥 BOM，所以只有 `.json` 致命，但一并清掉）。
 
-The profile patch layer reloads **live** — dsh really does dispose and re-create the row — but Node's
-ESM cache is keyed on the module's *resolved path*, so pointing a row back at a file that was already
-imported is a cache hit no matter how often the patch recomposes (verified: `startedAt` changes, the
-code does not). A row's `name` may be a relative or absolute **path** as well as a package name, so to
-pick up edited source without restarting: keep `lib/index.js` as a one-line
-`export * from './gate.js'` and point the row at a path that has never been resolved before. There is
-no query-string escape hatch — a path-form name goes through `pathToFileURL(resolve(...))`, which
-would treat `?v=2` as part of the filename. Otherwise, restart dsh.
+安全写法（任选其一）：
 
-## License
+```powershell
+# 1) 用 node 写（推荐，测试里也是这么校验的）
+node -e "const fs=require('fs');fs.writeFileSync('package.json', fs.readFileSync('package.json','utf8').replace(/^\uFEFF/,''))"
+# 2) PowerShell 7：-Encoding utf8 已经是无 BOM；Windows PowerShell 5.1 请用 -Encoding utf8NoBOM（或干脆别用 Set-Content）
+```
+
+`npm test` 里的组 25 会拦住这个回归：扫描插件目录下所有 `.js/.mjs/.json/.md/.yml`，任何一个以
+`EF BB BF` 开头就失败，并额外校验 `package.json` 能被 `JSON.parse`。
+
+`test/policy-http.mjs` 再把这条路由挂到**真实 node http server** 上用 fetch 走一遍 ——
+`readJsonBody(req)` 依赖真实 `IncomingMessage` 的 `data`/`end` 事件，这层只有真服务器才验证得到
+（覆盖 POST 的 JSON body、400 未知 action/会话、405 方法、404 子路径）。端口用 `127.0.0.1:0`，跑完即关。
+
+### 往一步里注入消息
+
+目标交接会往 pre-step 决策里追加一条插件署名的 user 消息（先 `await next()`，再扩展
+`decision.messages`）。两条规矩决定它能不能活下来：
+
+- **source.kind 必须是"生产者自己的 kind"。** 会话格式 v4 **拒绝**退休写法
+  `{ kind: 'plugin', plugin: 'x' }`，会抛
+  `SessionFormatError: format v4 message requires a producer-owned source kind`。要用生产者自己的
+  kind：`{ kind: 'tariff-gate', form: 'snapshot', sections: [...] }`，与官方 `dsh-time-context`
+  在同一条通道上的写法一致。`test/smoke.mjs` 里有守卫（`kind` 绝不能是 `'plugin'`）。
+- **只扩展、不替换。** 不调 `next()` 直接返回 `{ kind: 'enter' }`，会跳过下游所有 pre-step 监听器
+  （session-reference、time-context 等）。
+
+### 不重启也能换代码
+
+profile 的 patch 层是**热加载**的 —— dsh 确实会把这一行销毁重建 —— 但 Node 的 ESM 缓存按
+模块的**解析后路径**做键，所以把行指回一个**已经被 import 过**的文件，无论 patch 重算多少次
+都是缓存命中（实测：`startedAt` 变了、代码没变）。行的 `name` 除了包名，也接受**相对/绝对路径**；
+因此要免重启换代码，就让 `lib/index.js` 只做一行 `export * from './gate.js'`，把行指向一个
+**从未被解析过**的新路径。没有 query-string 后门 —— 路径形式的 name 会走
+`pathToFileURL(resolve(...))`，`?v=2` 会被当成文件名的一部分。除此之外就是重启 dsh。
+
+## 许可
 
 MIT
