@@ -316,6 +316,28 @@ goals.block(agent, { id, revision }, { code: 'tariff-gate-peak', message: '…' 
 | `startupGraceMs` | number | `0` | 启动静默期：**默认 0 = 不静默**（峰期内重启后马上发消息也会弹 A/B/C）；配成正数（如 `15000`）可让重启后先安静一会儿 |
 | `goalHandoff` | boolean | `true` | 没有目标的会话选 B 时，走"先建目标再阻塞"的目标交接，而不是把这一轮丢掉 |
 | `goalSetupMaxSteps` | number | `3` | 目标交接最多用几步来"理解 + 建目标"，超时由闸门自己建 |
+| `weekendsAreValley` | boolean | `true` | **周末（周六/周日）全天算谷期**，不再看窗口 |
+| `holidayDates` | string[] | `[]` | 法定节假日单日列表，`YYYY-MM-DD`，全天谷期 |
+| `holidayRanges` | string[] | 2026 年 7 段 | 节假日区间 `YYYY-MM-DD~YYYY-MM-DD`（含首尾）；默认内置 2026 年国务院公布的放假安排 |
+| `makeupWorkdays` | string[] | 2026 年 6 天 | **调休上班日**：即使是周末/节假日也按正常窗口判断（通常算峰期） |
+
+### 周末 / 法定节假日 = 全天谷期
+
+优先级：`makeupWorkdays`（调休上班）> `holidayDates` / `holidayRanges`（节假日）> `weekendsAreValley`（周末）> `valleyWindows`（普通窗口）。
+
+默认内置 **2026 年**国务院办公厅《关于 2026 年部分节假日安排的通知》（国办发明电〔2025〕7号）的放假日与调休上班日：
+
+| 假期 | 放假区间 | 调休上班 |
+|---|---|---|
+| 元旦 | 2026-01-01 ~ 01-03 | 01-04 |
+| 春节 | 2026-02-15 ~ 02-23 | 02-14、02-28 |
+| 清明 | 2026-04-04 ~ 04-06 | — |
+| 劳动节 | 2026-05-01 ~ 05-05 | 05-09 |
+| 端午 | 2026-06-19 ~ 06-21 | — |
+| 中秋 | 2026-09-25 ~ 09-27 | — |
+| 国庆 | 2026-10-01 ~ 10-07 | 09-20、10-10 |
+
+> 换年份时请按当年国务院通知覆盖 `holidayRanges` / `makeupWorkdays`（默认值只覆盖 2026）。
 
 ```yaml
 - insert:
@@ -326,6 +348,13 @@ goals.block(agent, { id, revision }, { code: 'tariff-gate-peak', message: '…' 
           - '01:00-07:00'
           - '22:00-06:00'
         askTimeoutMs: 300000
+        # 2027 年示例（按当年国务院通知填）
+        holidayRanges:
+          - '2027-01-01~2027-01-03'
+        makeupWorkdays:
+          - '2027-01-04'
+        # 如果不想周末整天放行：
+        weekendsAreValley: false
 ```
 
 峰谷按**进程本地时间**判定；若计费时区不同，请用 `TZ=…` 启动 dsh。
@@ -361,7 +390,7 @@ goals.block(agent, { id, revision }, { code: 'tariff-gate-peak', message: '…' 
 npm test        # = node test/smoke.mjs && node test/policy-http.mjs
 ```
 
-`test/smoke.mjs` 用假宿主上下文驱动插件，不需要 dsh 进程，共 **70 组断言**，覆盖：`Config` 默认值、
+`test/smoke.mjs` 用假宿主上下文驱动插件，不需要 dsh 进程，共 **72 组断言**，覆盖：`Config` 默认值、
 `defineTool` schema 校验、峰期阻断、谷期恢复、不碰他人目标、pre-step 各条路径（A / B / C / D / 谷期 /
 启动静默期 / 自动目标轮 / `defer` / hold 期间消息落地），目标交接全链路（原话保留 → 目标建立即阻塞
 → 模型不建时按原话兜底 → 轮末收口），**会话策略路由**（`/policy` 的 ask / pass / defer 三态），
