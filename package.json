@@ -1,6 +1,6 @@
 {
   "name": "dsh-tariff-gate",
-  "version": "1.8.19",
+  "version": "1.8.21",
   "description": "Peak/off-peak tariff gate for dsh: auto-continue tasks inside your cheap windows, auto-pause them outside, and ask A/B/C before running a model step in peak hours.",
   "type": "module",
   "main": "lib/index.js",

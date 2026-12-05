@@ -14,12 +14,20 @@ import { mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { apply, Config, countDeferred, countFakeDone, inject, name, parseNeedsYou, parseTaskChecklist } from '../lib/index.js'
+import { apply, Config, countDeferred, countFakeDone, fullDayValleyLabel, fullDayValleyReason, inject, name, parseNeedsYou, parseTaskChecklist } from '../lib/index.js'
 
 const BLOCK_CODE = 'tariff-gate-peak'
 
 // 状态文件写到临时目录，绝不覆盖真实运行的 ~/.dsh/tariff-gate-state.json。
 process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'tariff-gate-test-'))
+
+/**
+ * 测试用 apply：默认**关掉**"周末/节假日全天谷期"。
+ *
+ * 否则周末（或节假日）跑测试时，所有"现在应是峰期"的断言都会失败 —— 那是真实行为，
+ * 但测试需要可重复的峰期环境。组 43 单独验证该特性（用纯函数与 Config 默认值）。
+ */
+const applyGate = (ctx, config = {}) => apply(ctx, { weekendsAreValley: false, holidayRanges: [], makeupWorkdays: [], ...config })
 
 /** 当日分钟数 → "HH:MM"。 */
 const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
@@ -189,7 +197,7 @@ console.log('ok 1  模块可 import，依赖可解析，Config 默认值正确')
 
 {
   const h = makeHarness({ goal: armedGoal, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   assert.equal(h.tools.length, 1, '应注册 1 个模型工具')
   const tool = h.tools[0]
   assert.equal(tool.name, 'tariff_gate')
@@ -216,7 +224,7 @@ console.log('ok 1  模块可 import，依赖可解析，Config 默认值正确')
 
 {
   const h = makeHarness({ goal: armedGoal, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const blocks = h.goals.calls.filter((call) => call.op === 'block')
   assert.equal(blocks.length, 1, '峰期应自动 block 一次')
   assert.equal(blocks[0].reason.code, BLOCK_CODE)
@@ -229,7 +237,7 @@ console.log('ok 1  模块可 import，依赖可解析，Config 默认值正确')
     goal: { ...armedGoal, phase: 'blocked', activation: 'disarmed', blockedReason: { code: BLOCK_CODE, message: 'x' } },
     answer: 'A',
   })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowAroundNow(30) })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowAroundNow(30) })
   const resumes = h.goals.calls.filter((call) => call.op === 'resume')
   assert.equal(resumes.length, 1, '谷期应自动 resume 一次')
   assert.equal(h.goalStates['session-test'].phase, 'active')
@@ -241,7 +249,7 @@ console.log('ok 1  模块可 import，依赖可解析，Config 默认值正确')
     goal: { ...armedGoal, phase: 'blocked', activation: 'disarmed', blockedReason: { code: 'someone-else', message: 'x' } },
     answer: 'A',
   })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowAroundNow(30) })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowAroundNow(30) })
   assert.equal(h.goals.calls.length, 0, '不是自己停的目标，绝不碰')
   console.log('ok 3c 人类/他人 block 的目标不被误恢复')
 }
@@ -282,7 +290,7 @@ async function callRoute(handler, request = {}) {
 
 {
   const h = makeHarness({ goal: armedGoal, answer: 'A：梭哈梭哈全部梭哈' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const { decision, nextCalled } = await runPreStep(h.handlers['agent/pre-step'])
   assert.equal(nextCalled, true, 'A 应放行')
   assert.equal(decision.kind, 'enter')
@@ -295,7 +303,7 @@ async function callRoute(handler, request = {}) {
 
 {
   const h = makeHarness({ goal: armedGoal, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const { decision, nextCalled } = await runPreStep(h.handlers['agent/pre-step'])
   assert.equal(nextCalled, false, 'B 不应放行')
   assert.deepEqual(decision, { kind: 'reject' })
@@ -305,7 +313,7 @@ async function callRoute(handler, request = {}) {
 
 {
   const h = makeHarness({ goal: armedGoal, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowAroundNow(30) })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowAroundNow(30) })
   const { decision, nextCalled } = await runPreStep(h.handlers['agent/pre-step'])
   assert.equal(nextCalled, true, '谷期一律放行')
   assert.equal(decision.kind, 'enter')
@@ -315,7 +323,7 @@ async function callRoute(handler, request = {}) {
 
 {
   const h = makeHarness({ goal: armedGoal, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 60000, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 60000, valleyWindows: windowOppositeNow() })
   const { nextCalled } = await runPreStep(h.handlers['agent/pre-step'])
   assert.equal(nextCalled, true, '启动静默期内应放行')
   assert.equal(h.userQuestions.asked, 0, '启动静默期内不应弹问答')
@@ -324,7 +332,7 @@ async function callRoute(handler, request = {}) {
 
 {
   const h = makeHarness({ goal: armedGoal, answer: 'A：梭哈梭哈全部梭哈', extraAgents: ['session-other'] })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   assert.equal(h.goals.calls.filter((call) => call.op === 'block').length, 2, '峰期两个会话都该被暂停')
   const { nextCalled } = await runPreStep(h.handlers['agent/pre-step'], { agent: { id: 'session-other' } })
   assert.equal(nextCalled, true)
@@ -335,7 +343,7 @@ async function callRoute(handler, request = {}) {
 
 {
   const h = makeHarness({ goal: armedGoal, answer: 'C：做T啦，死鬼' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   // 第 1 轮第 1 步：问 → C → 放行本轮
   const first = await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1 })
   assert.equal(first.nextCalled, true)
@@ -363,7 +371,7 @@ const humanMessage = {
 
 {
   const h = makeHarness({ goal: null, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const { decision, nextCalled } = await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   assert.equal(nextCalled, true, '无目标模式选 B：应放行一步做目标交接，而不是直接拒掉')
   assert.equal(decision.kind, 'enter')
@@ -388,7 +396,7 @@ const humanMessage = {
 
 {
   const h = makeHarness({ goal: null, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   // 模拟 agent 在交接步里成功建了目标
   h.goals.create({ id: 'session-test' }, { objective: '拆解后的目标：需求文档 → 开发计划 → 实现与自测' })
@@ -404,7 +412,7 @@ const humanMessage = {
 
 {
   const h = makeHarness({ goal: null, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow(), goalSetupMaxSteps: 1 })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow(), goalSetupMaxSteps: 1 })
   await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   const { decision, nextCalled } = await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 2, messages: [humanMessage] })
   assert.equal(nextCalled, false)
@@ -428,7 +436,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: { ...ourBlockedGoal }, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const followUp = {
     id: 'm-follow-up',
     role: 'user',
@@ -455,7 +463,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: { ...ourBlockedGoal }, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await runPreStep(h.handlers['agent/pre-step'], { turn: 5, step: 1, messages: [humanMessage] })
   // 模拟模型照做：update_goal action="edit" 把新需求并进 objective
   h.goals.edit({ id: 'session-test' }, { id: 'g1', revision: 3 }, {
@@ -472,7 +480,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: { ...ourBlockedGoal }, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow(), goalSetupMaxSteps: 1 })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow(), goalSetupMaxSteps: 1 })
   await runPreStep(h.handlers['agent/pre-step'], { turn: 5, step: 1, messages: [humanMessage] })
   const { decision, nextCalled } = await runPreStep(h.handlers['agent/pre-step'], { turn: 5, step: 2, messages: [humanMessage] })
   assert.equal(nextCalled, false)
@@ -487,7 +495,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: { ...ourBlockedGoal }, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await runPreStep(h.handlers['agent/pre-step'], { turn: 5, step: 1, messages: [humanMessage] })
   // 这一轮直接结束（模型什么都没做，也没有下一步）
   await h.handlers['agent/turn-stopping']({ agent: { id: 'session-test' }, turn: 5, signal: undefined })
@@ -500,7 +508,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: armedGoal, answer: 'A：梭哈梭哈全部梭哈' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const goalMessage = {
     id: 'm-goal',
     role: 'user',
@@ -517,7 +525,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: null, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   // 模型在这一步里建好了目标，然后这一轮就结束了（没有下一步）
   h.goals.create({ id: 'session-test' }, { objective: '拆解后的目标' })
@@ -529,7 +537,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: null, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   // 模型什么都没建，这一轮就结束了 —— 这正是"内容被丢掉"的那个场景
   await h.handlers['agent/turn-stopping']({ agent: { id: 'session-test' }, turn: 1, signal: undefined })
@@ -580,7 +588,7 @@ const ourBlockedGoal = {
     '- [ ] 3. 实现并自测 — 验收：smoke 全绿',
     '- [ ] 4. 上线 — 验收：线上验证通过',
   ].join('\n')
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const value = await h.tools[0].execute({ action: 'status' }, undefined)
   assert.equal(value.tasks.total, 4)
   assert.equal(value.tasks.done, 2)
@@ -597,7 +605,7 @@ const ourBlockedGoal = {
 {
   // 打断：上一轮还没并完，用户又发了一句、回合变了 —— 那一句也必须落地，不能沉掉
   const h = makeHarness({ goal: { ...ourBlockedGoal }, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await runPreStep(h.handlers['agent/pre-step'], { turn: 5, step: 1, messages: [humanMessage] })
   await runPreStep(h.handlers['agent/pre-step'], { turn: 6, step: 1, messages: [humanMessage] })
   const edits = h.goals.calls.filter((c) => c.op === 'edit')
@@ -614,7 +622,7 @@ const ourBlockedGoal = {
 {
   // 峰期刚到时目标可能还是 active（这一步先于 30s 轮询到达）：选 B 也要先并入，再把它停到峰期
   const h = makeHarness({ goal: { ...armedGoal }, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   // apply 时会先做一次峰期扫描，把 armed+active 的目标停掉；这里手工改回 active，
   // 专门复刻"峰期刚开始、这一步抢在轮询之前"的时序。
   const goalState = h.goalStates['session-test']
@@ -644,7 +652,7 @@ const ourBlockedGoal = {
     blockedReason: { code: 'human-pause', message: '用户手动停的' },
   }
   const h = makeHarness({ goal: otherBlocked, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await runPreStep(h.handlers['agent/pre-step'], { turn: 9, step: 1, messages: [humanMessage] })
   h.goals.edit({ id: 'session-test' }, { id: 'g1', revision: 3 }, { objective: 'demo task\n\n【追加需求】再加一条' })
   const step2 = await runPreStep(h.handlers['agent/pre-step'], { turn: 9, step: 2, messages: [humanMessage] })
@@ -667,7 +675,7 @@ const ourBlockedGoal = {
     '- [x] 1. 出需求文档 — 验收：评审通过',
     '- [ ] 2. 实现并自测 — 验收：smoke 全绿',
   ].join('\n')
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   assert.equal(h.webServerRoutes.length, 1, '应注册 1 条面板数据路由')
   const route = h.webServerRoutes[0]
   assert.equal(route.kind, 'prefix')
@@ -756,7 +764,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: { ...armedGoal }, answer: 'A：梭哈梭哈全部梭哈' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const first = await runPreStep(h.handlers['agent/pre-step'], { turn: 3, step: 1, messages: [humanMessage] })
   assert.equal(first.decision.kind, 'enter')
   const injected = first.decision.messages.filter((m) => String(m.content[0].text).includes('先列任务再执行'))
@@ -781,7 +789,7 @@ const ourBlockedGoal = {
     },
     answer: 'A：梭哈梭哈全部梭哈',
   })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const { decision } = await runPreStep(h.handlers['agent/pre-step'], { turn: 3, step: 1, messages: [humanMessage] })
   assert.equal(decision.messages.length, 1, '已有【任务清单】就不再插话')
   console.log('ok 11b 目标已有【任务清单】：不再提醒（不打扰）')
@@ -789,7 +797,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: { ...armedGoal }, answer: 'A：梭哈梭哈全部梭哈' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow(), planFirst: false })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow(), planFirst: false })
   const { decision } = await runPreStep(h.handlers['agent/pre-step'], { turn: 3, step: 1, messages: [humanMessage] })
   assert.equal(decision.messages.length, 1, 'planFirst=false 时完全不注入')
   console.log('ok 11c planFirst=false：完全关闭该提醒')
@@ -828,7 +836,7 @@ const ourBlockedGoal = {
       objective: '目标正文\n\n【需要你做什么】\n- 跑 SQL：D:/sql/fix.sql\n- 重启桌面版',
     },
   })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const res = { statusCode: 0, headers: {}, setHeader() {}, end(body) { this.body = body } }
   await h.webServerRoutes[0].handler({ url: '/tariff-gate-tasks/goals', method: 'GET' }, res)
   const payload = JSON.parse(res.body)
@@ -844,7 +852,7 @@ const ourBlockedGoal = {
     goal: { ...armedGoal, phase: 'blocked', activation: 'disarmed', blockedReason: { code: 'needs-human', message: '缺权限' } },
     answer: 'A：梭哈梭哈全部梭哈',
   })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const { decision } = await runPreStep(h.handlers['agent/pre-step'], { turn: 4, step: 1, messages: [humanMessage] })
   const injected = decision.messages.filter((m) => String(m.content[0].text).includes('说清需要人做什么'))
   assert.equal(injected.length, 1, '阻塞且没写清 → 提醒补写【需要你做什么】')
@@ -857,7 +865,7 @@ const ourBlockedGoal = {
     goal: { ...armedGoal, phase: 'blocked', activation: 'disarmed', blockedReason: { code: BLOCK_CODE, message: '峰期自动暂停' } },
     answer: 'A：梭哈梭哈全部梭哈',
   })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const { decision } = await runPreStep(h.handlers['agent/pre-step'], { turn: 4, step: 1, messages: [humanMessage] })
   assert.equal(
     decision.messages.filter((m) => String(m.content[0].text).includes('说清需要人做什么')).length,
@@ -880,7 +888,7 @@ const ourBlockedGoal = {
     },
     answer: 'A：梭哈梭哈全部梭哈',
   })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const { decision } = await runPreStep(h.handlers['agent/pre-step'], { turn: 7, step: 1, messages: [humanMessage] })
   const injected = decision.messages.filter((m) => String(m.content[0].text).includes('逐项对账'))
   assert.equal(injected.length, 1, '有未勾选的人工项 → 注入"逐项对账"')
@@ -903,7 +911,7 @@ const ourBlockedGoal = {
     },
     answer: 'A：梭哈梭哈全部梭哈',
   })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const { decision } = await runPreStep(h.handlers['agent/pre-step'], { turn: 7, step: 1, messages: [humanMessage] })
   const extra = decision.messages.filter((m) => /对账|说清需要人做什么|先列任务/.test(String(m.content[0].text)))
   assert.equal(extra.length, 0, '人工项全部勾完就不再提醒（等模型解除阻塞即可）')
@@ -922,7 +930,7 @@ const ourBlockedGoal = {
     objective: '目标开头\n\n' + '填充内容。'.repeat(300) + '\n\n' + tail,
   }
   const h = makeHarness({ goal: longGoal, answer: 'B：观望一下，没有那种世俗的愿望' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const { decision } = await runPreStep(h.handlers['agent/pre-step'], { turn: 8, step: 1, messages: [humanMessage] })
   const merged = decision.messages.map((m) => String(m.content[0].text)).join('\n')
   assert.ok(merged.includes('并入'), '应该是"追加需求并入目标"的指令')
@@ -943,7 +951,7 @@ const ourBlockedGoal = {
     },
     answer: 'A：梭哈梭哈全部梭哈',
   })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const { decision } = await runPreStep(h.handlers['agent/pre-step'], { turn: 9, step: 1, messages: [humanMessage] })
   assert.equal(
     decision.messages.filter((m) => String(m.content[0].text).includes('逐项对账')).length,
@@ -1023,7 +1031,7 @@ const ourBlockedGoal = {
 {
   const h = makeHarness({ goal: armedGoal, answer: 'A' })
   // 故意不传 startupGraceMs ⇒ 走 Config 默认值（0）
-  apply(h.ctx, { valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { valleyWindows: windowOppositeNow() })
   const { nextCalled } = await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   assert.equal(nextCalled, true)
   assert.equal(h.userQuestions.asked, 1, '默认 startupGraceMs=0：启动后立刻就该弹 A/B/C')
@@ -1034,7 +1042,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: armedGoal, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const first = await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   assert.equal(first.nextCalled, true, '选 A 后本步应放行')
   assert.equal(h.goalStates['session-test'].phase, 'active', '选 A 应恢复本会话目标')
@@ -1076,7 +1084,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: { ...armedGoal, activation: 'disarmed' }, answer: 'D' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const { nextCalled } = await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   assert.equal(h.userQuestions.asked, 1, '峰期人类回合应弹询问')
   const options = h.userQuestions.requests[0].questions[0].options
@@ -1091,7 +1099,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: { ...armedGoal, activation: 'disarmed' }, answer: 'D' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   h.goalStates['session-test'].phase = 'complete' // 目标做完了
   const after = await runPreStep(h.handlers['agent/pre-step'], { turn: 2, step: 1, messages: [humanMessage] })
@@ -1123,7 +1131,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: { ...armedGoal }, answer: 'D' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   assert.equal(h.goalStates['session-test'].phase, 'blocked', '峰期开局：目标应被闸门暂停')
   const first = await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   assert.equal(first.nextCalled, true, '选 D 后本步放行')
@@ -1164,7 +1172,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: null, answer: 'D' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const s1 = await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   assert.equal(s1.nextCalled, true, '选 D 后本步放行')
   const s2 = await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 2, messages: [humanMessage] })
@@ -1191,7 +1199,7 @@ const ourBlockedGoal = {
 {
   // 场景 A：选 D 且当时**没有活跃目标**（用户原文："我选了D打了一大段文字，已发送瞬间就丢失了"）
   const h = makeHarness({ goal: null, answer: 'D' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   // 下一轮：用户又打了一大段字
   const longText = '这是一大段新需求：把 summary 页的「待核对」挪到单独页签，还要白底、四个表同框，另外再加导出按钮。'
@@ -1216,7 +1224,7 @@ const ourBlockedGoal = {
 {
   // 场景 B：目标处于"闸门暂停"状态、用户又发消息 —— 走同一个守卫，同样不吞
   const h = makeHarness({ goal: { ...ourBlockedGoal, phase: 'complete', activation: 'disarmed' }, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   // 先用工具把会话设为 defer（等价于"选过 B 观望"）
   const value = await h.tools[0].execute({ action: 'defer' }, undefined)
   assert.equal(value.sessionPolicy, 'defer', '前置：会话策略应为 defer')
@@ -1244,7 +1252,7 @@ const ourBlockedGoal = {
 {
   // 场景 C：自动目标轮 + 刚被拒绝的步骤**不带**人类文本 ⇒ 行为不变（仍然静默 reject）
   const h = makeHarness({ goal: armedGoal, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const goalMessage = {
     id: 'm-goal-2',
     role: 'user',
@@ -1262,7 +1270,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: { ...armedGoal }, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const route = h.webServerRoutes[0]
   assert.ok(route, '面板路由应已注册')
 
@@ -1373,7 +1381,7 @@ const ourBlockedGoal = {
     goal: { ...armedGoal, phase: 'blocked', activation: 'disarmed', blockedReason: { code: 'someone-else', message: '缺少权限' } },
     answer: 'A',
   })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowAroundNow(30) })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowAroundNow(30) })
   const value = await h.tools[0].execute({ action: 'status' }, undefined)
   assert.ok(
     String(value.summary).includes('谷期不会自动恢复'),
@@ -1434,7 +1442,7 @@ const ourBlockedGoal = {
 
 {
   const h = makeHarness({ goal: { ...armedGoal }, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const route = h.webServerRoutes[0]
 
   // 排队：POST /decompose
@@ -1479,7 +1487,7 @@ const ourBlockedGoal = {
 {
   // 被 hold（观望）时点拆解，也要能落地（否则用户永远拆不了）
   const h = makeHarness({ goal: { ...armedGoal }, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await h.tools[0].execute({ action: 'defer' }, undefined)
   await callRoute(h.webServerRoutes[0].handler, {
     url: '/tariff-gate-tasks/decompose',
@@ -1498,7 +1506,7 @@ const ourBlockedGoal = {
 // 已完成的目标也要能补拆解（2026-10-29 用户截图：目标已 complete、清单丢了、按钮却没显示）
 {
   const h = makeHarness({ goal: { ...armedGoal, phase: 'complete', activation: 'disarmed' }, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await callRoute(h.webServerRoutes[0].handler, {
     url: '/tariff-gate-tasks/decompose',
     method: 'POST',
@@ -1527,7 +1535,7 @@ const ourBlockedGoal = {
 // 原因就是 holdDeliverStep 用的 goalModeOf 把 complete 过滤掉了。
 {
   const h = makeHarness({ goal: { ...armedGoal, phase: 'complete', activation: 'disarmed' }, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await h.tools[0].execute({ action: 'defer' }, undefined)
   const step = await runPreStep(h.handlers['agent/pre-step'], { turn: 2, step: 1, messages: [humanMessage] })
   assert.equal(step.decision.kind, 'enter')
@@ -1563,7 +1571,7 @@ const ourBlockedGoal = {
 // 发话后只收到"收到" —— 因为 deferred 在 askChoice 之前短路，跳过了"选 B 且无目标 ⇒ 交接"分支。
 {
   const h = makeHarness({ goal: null, answer: 'A' })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   await h.tools[0].execute({ action: 'defer' }, undefined)
   const step = await runPreStep(h.handlers['agent/pre-step'], { turn: 5, step: 1, messages: [humanMessage] })
   assert.equal(step.decision.kind, 'enter', '观望 + 无目标：要放行一步做目标交接（不能只确认）')
@@ -1663,7 +1671,7 @@ const ourBlockedGoal = {
     goal: { ...armedGoal, phase: 'complete', activation: 'disarmed', objective: checklistObjective },
     answer: 'A',
   })
-  apply(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
 
   const first = await runPreStep(h.handlers['agent/pre-step'], { turn: 2, step: 1, messages: [humanMessage] })
   assert.equal(first.decision.kind, 'enter', '完成但清单未勾：要放行一步做核对，而不是直接跑别的')
@@ -1786,4 +1794,47 @@ const ourBlockedGoal = {
   console.log('ok 41 核对消息带"快照可能过期"警示：以 get_goal 为准，已全勾就直接结束')
 }
 
-console.log('\n全部通过：70 项断言组')
+// ── 42. 假完成识别不能把"规则说明"误判成"没做"（2026-11-26 误报）─────────────
+// 现场：某条已完成任务的标题写着"1.8.18：移入【暂不实施】+ 原因 + 证据（禁止 [x]）"，
+// 那是描述规则；旧正则只要出现"暂不实施"就判假完成 ⇒ 误报。改成只认"关键字+冒号"的状态式写法。
+{
+  const describeRule = parseTaskChecklist(
+    ['【任务清单】', '- [x] 1. 「不可执行项」合法出口 — 1.8.18：移入【暂不实施】+ 原因 + 证据（禁止 [x]、必须给证据）'].join('\n'),
+  )
+  assert.equal(countFakeDone(describeRule), 0, '描述规则里的"【暂不实施】"不是假完成')
+
+  const realFake = parseTaskChecklist(
+    ['【任务清单】', '- [x] 1. 循环页内联编辑 — 暂不实施：当前循环页可查看表格；内联编辑未做', '- [x] 2. 运行记录详情 — 部分完成：列表已显示，详情页未做'].join('\n'),
+  )
+  assert.equal(countFakeDone(realFake), 2, '"— 暂不实施：…" / "部分完成：…" 仍要识别为假完成')
+
+  const mentionsNotDone = parseTaskChecklist(
+    ['【任务清单】', '- [x] 1. 把未做项移出清单的检测逻辑补上 — 验收：单测覆盖'].join('\n'),
+  )
+  assert.equal(countFakeDone(mentionsNotDone), 0, '"未做项"出现在描述里不算假完成')
+  console.log('ok 42 假完成识别：只认"关键字+冒号"的状态式写法，规则说明不再误报')
+}
+
+// ── 43. 周末 / 法定节假日 = 全天谷期（2026-12-05 用户反馈"没有生效"）──────────────
+// 2026 年放假安排来源：国办发明电〔2025〕7号（gov.cn 202511/content_7047091.htm）。
+{
+  const resolvedCfg = Config({})
+  assert.equal(resolvedCfg.weekendsAreValley, true, '周末默认全天谷期')
+  assert.equal(resolvedCfg.holidayRanges.length, 7, '默认内置 2026 年 7 个放假区间')
+  assert.equal(resolvedCfg.makeupWorkdays.length, 6, '默认内置 2026 年 6 个调休上班日')
+
+  // 2026-12-05 是周六；2026-10-01 在国庆区间；2026-02-14 是调休上班的周六。
+  const saturday = new Date(2026, 11, 5, 10, 0, 0)
+  const nationalDay = new Date(2026, 9, 1, 10, 0, 0)
+  const makeupSaturday = new Date(2026, 1, 14, 10, 0, 0)
+  assert.equal(fullDayValleyReason(saturday, resolvedCfg), 'weekend')
+  assert.equal(fullDayValleyLabel('weekend'), '周末')
+  assert.equal(fullDayValleyReason(nationalDay, resolvedCfg), 'holiday')
+  assert.equal(fullDayValleyReason(makeupSaturday, resolvedCfg), '', '调休上班日优先：按正常窗口判断')
+  assert.equal(fullDayValleyReason(saturday, { weekendsAreValley: false, holidayRanges: resolvedCfg.holidayRanges, makeupWorkdays: resolvedCfg.makeupWorkdays }), '', '关掉周末全天谷期后按窗口判断')
+  assert.equal(fullDayValleyReason(saturday, { ...resolvedCfg, makeupWorkdays: ['2026-12-05'] }), '', '调休上班日覆盖周末')
+  assert.equal(fullDayValleyReason(new Date(2026, 11, 4, 10, 0, 0), resolvedCfg), '', '普通工作日不享受全天谷期')
+  console.log('ok 43 周末/节假日全天谷期：内置 2026 放假区间 + 调休上班日覆盖')
+}
+
+console.log('\n全部通过：72 项断言组')
