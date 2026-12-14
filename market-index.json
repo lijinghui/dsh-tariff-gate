@@ -52,6 +52,18 @@
       },
       "versions": [
         {
+          "version": "1.8.23",
+          "publishTimestamp": 1797245202,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lijinghui/dsh-tariff-gate",
+            "commit": "da83fa3b8543d9fc09b1a9c62ba5cac44ab2f28c"
+          },
+          "engines": {
+            "dsh": ">=0.2.0"
+          }
+        },
+        {
           "version": "1.8.22",
           "publishTimestamp": 1797242529,
           "source": {
