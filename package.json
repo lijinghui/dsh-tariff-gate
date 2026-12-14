@@ -36,6 +36,14 @@
     "goal"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lijinghui/dsh-tariff-gate.git"
+  },
+  "homepage": "https://github.com/lijinghui/dsh-tariff-gate#readme",
+  "bugs": {
+    "url": "https://github.com/lijinghui/dsh-tariff-gate/issues"
+  },
   "engines": {
     "node": ">=22"
   },
