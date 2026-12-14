@@ -1104,23 +1104,18 @@ const ourBlockedGoal = {
   h.goalStates['session-test'].phase = 'complete' // 目标做完了
   const after = await runPreStep(h.handlers['agent/pre-step'], { turn: 2, step: 1, messages: [humanMessage] })
   // ★ 2026-10-13 修复：自动转 B 的同时，这一步带的人类文本必须先落地（否则被宿主丢弃）。
-  // ★ 2026-10-30 加强：已完成目标也要**并入**（不再只回一句"收到"）。
+  // ★ 2026-12-14 修正：**已完成的目标不再并入**（已完结），应另立新目标。
   assert.equal(after.decision.kind, 'enter', '目标结束后自动转 B，但带话的那一步要先落地（不吞消息）')
-  assert.ok(
-    String(after.decision.messages.at(-1)?.content?.[0]?.text ?? '').includes('追加需求并入'),
-    '已完成目标也要注入"并入目标"指令（不是只回一句"收到"）',
-  )
-  // 模拟模型真并入了：下一步应被拒、整轮到此为止
-  const done = h.goalStates['session-test']
-  await h.goals.edit(
-    { id: 'session-test' },
-    { id: done.id, revision: done.revision },
-    { objective: done.objective + '\n\n【追加需求】\n用户新需求' },
-  )
+  const afterText = String(after.decision.messages.at(-1)?.content?.[0]?.text ?? '')
+  assert.ok(afterText.includes('另立目标'), '已完成目标：新需求要新建目标（不再并入旧目标）')
+  assert.ok(afterText.includes('create_goal'), '要明确让模型 create_goal')
+  assert.ok(!afterText.includes('追加需求并入'), '不能再给"并入"指令')
+  // 模拟模型真建了新目标：下一步应被拒（交接收口、把新目标停到谷期）
+  h.goals.create({ id: 'session-test' }, { objective: '新需求目标\n\n【任务清单】\n- [ ] 1. 做新需求 — 验收：ok' })
   assert.equal(
     (await runPreStep(h.handlers['agent/pre-step'], { turn: 2, step: 2, messages: [humanMessage] })).decision.kind,
     'reject',
-    '并入完成后同一回合的后续步骤仍被 hold',
+    '新目标建立后同一回合的后续步骤仍被 hold',
   )
   const status = await h.tools[0].execute({ action: 'status' }, undefined)
   assert.equal(status.sessionPolicy, 'defer', '该会话策略应自动变成 defer（谷期再跑）')
@@ -1147,20 +1142,14 @@ const ourBlockedGoal = {
   h.goalStates['session-test'].phase = 'complete'
   const third = await runPreStep(h.handlers['agent/pre-step'], { turn: 2, step: 1, messages: [humanMessage] })
   assert.equal(third.decision.kind, 'enter', '目标真正做完后才转 B；带话的那一步先落地（不吞消息）')
-  assert.ok(
-    String(third.decision.messages.at(-1)?.content?.[0]?.text ?? '').includes('追加需求并入'),
-    '已完成目标也要并入（不是只回一句"收到"）',
-  )
-  const done20 = h.goalStates['session-test']
-  await h.goals.edit(
-    { id: 'session-test' },
-    { id: done20.id, revision: done20.revision },
-    { objective: done20.objective + '\n\n【追加需求】\n用户新需求' },
-  )
+  const thirdText = String(third.decision.messages.at(-1)?.content?.[0]?.text ?? '')
+  assert.ok(thirdText.includes('另立目标'), '已完成目标：新需求要新建目标（不再并入旧目标）')
+  assert.ok(!thirdText.includes('追加需求并入'), '不能再给"并入"指令')
+  h.goals.create({ id: 'session-test' }, { objective: '新需求目标\n\n【任务清单】\n- [ ] 1. 做新需求 — 验收：ok' })
   assert.equal(
     (await runPreStep(h.handlers['agent/pre-step'], { turn: 2, step: 2, messages: [humanMessage] })).decision.kind,
     'reject',
-    '并入完成后同一回合的后续步骤仍被 hold',
+    '新目标建立后同一回合的后续步骤仍被 hold',
   )
   const status = await h.tools[0].execute({ action: 'status' }, undefined)
   assert.equal(status.sessionPolicy, 'defer', '策略应变为 defer')
@@ -1231,22 +1220,16 @@ const ourBlockedGoal = {
   const again = await runPreStep(h.handlers['agent/pre-step'], { turn: 2, step: 1, messages: [humanMessage] })
   assert.equal(again.decision.kind, 'enter', '观望(defer) 期间再发消息也不能被吞')
   assert.equal(again.decision.messages[0], humanMessage, '用户原话必须原样保留')
-  assert.ok(
-    String(again.decision.messages.at(-1)?.content?.[0]?.text ?? '').includes('追加需求并入'),
-    '已完成目标也要并入（不是只回"收到"）',
-  )
-  const doneB = h.goalStates['session-test']
-  await h.goals.edit(
-    { id: 'session-test' },
-    { id: doneB.id, revision: doneB.revision },
-    { objective: doneB.objective + '\n\n【追加需求】\n用户新需求' },
-  )
+  const againText = String(again.decision.messages.at(-1)?.content?.[0]?.text ?? '')
+  assert.ok(againText.includes('另立目标'), '观望(defer) + 已完成目标：新需求要新建目标')
+  assert.ok(!againText.includes('追加需求并入'), '已完成目标不再并入')
+  h.goals.create({ id: 'session-test' }, { objective: '新需求目标\n\n【任务清单】\n- [ ] 1. 做新需求 — 验收：ok' })
   assert.equal(
     (await runPreStep(h.handlers['agent/pre-step'], { turn: 2, step: 2, messages: [humanMessage] })).decision.kind,
     'reject',
-    '并入完成后同一回合的后续步骤仍被拦',
+    '新目标建立后同一回合的后续步骤仍被拦',
   )
-  console.log('ok 22b 观望(defer) 期间再发消息：已完成目标也会并入，不吞')
+  console.log('ok 22b 观望(defer) 期间再发消息：已完成目标 ⇒ 另立新目标，不吞不追加')
 }
 
 {
@@ -1530,9 +1513,9 @@ const ourBlockedGoal = {
   console.log('ok 26c 面板：拆解按钮 + 默认待拆解提示 + 已完成也能补拆 + 与宿主一致的路由')
 }
 
-// ── 27. 已完成（complete）的目标 + 观望期间新消息：也要并入，并补上任务清单 ──────────
-// 2026-10-30 用户实测：目标已完成、清单被模型改掉（0/0），观望期间发一句只收到"收到"，
-// 原因就是 holdDeliverStep 用的 goalModeOf 把 complete 过滤掉了。
+// ── 27. 已完成（complete）的目标 + 观望期间新消息：**另立新目标**，不追加 ──────────
+// 2026-10-30 曾要求"已完成目标也并入"；2026-12-14 用户纠正：
+// "已经完成的目标既然完结了，就应该是新加目标了，追加只在没完成的目标底下追加。"
 {
   const h = makeHarness({ goal: { ...armedGoal, phase: 'complete', activation: 'disarmed' }, answer: 'A' })
   applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
@@ -1540,19 +1523,19 @@ const ourBlockedGoal = {
   const step = await runPreStep(h.handlers['agent/pre-step'], { turn: 2, step: 1, messages: [humanMessage] })
   assert.equal(step.decision.kind, 'enter')
   const text = String(step.decision.messages.at(-1)?.content?.[0]?.text ?? '')
-  assert.ok(text.includes('追加需求并入'), '已完成目标也要走并入（不是只回一句"收到"）')
-  assert.ok(text.includes('【任务清单】'), '并入指令要要求：没有清单就先补一份')
-  assert.ok(text.includes('不会被自动重跑'), '要说明已完成目标不会被自动重跑')
-  assert.ok(text.includes('g1'), '指令要带 goal id')
+  assert.ok(text.includes('另立目标'), '已完成目标：新需求要新建目标（不追加）')
+  assert.ok(text.includes('create_goal'), '要明确让模型 create_goal')
+  assert.ok(text.includes('【任务清单】'), '新目标必须带任务清单')
+  assert.ok(text.includes('g1'), '指令要指出旧目标 id（别往它里面追加）')
+  assert.ok(!text.includes('追加需求并入'), '不能再给"并入"指令')
 
-  // 模型没并 → 轮末兜底按原话追加进目标（内容不丢）
+  // 模型没建 → 轮末兜底按原话**新建**目标（内容不丢），并立刻停到谷期
   await h.handlers['agent/turn-stopping']({ agent: { id: 'session-test' }, turn: 2, signal: undefined })
-  assert.ok(
-    String(h.goalStates['session-test'].objective).includes('帮我把报表线上化'),
-    '轮末兜底必须把用户原话追加进已完成目标的 objective',
-  )
-  assert.equal(h.goalStates['session-test'].phase, 'complete', '并入只改内容，不会把已完成目标弄醒')
-  console.log('ok 27 已完成目标 + 观望期间新消息：也并入并要求补任务清单（不自动重跑）')
+  const created = h.goalStates['session-test']
+  assert.ok(String(created.objective).includes('帮我把报表线上化'), '轮末兜底必须把用户原话放进**新目标**')
+  assert.notEqual(created.id, 'g1', '不能复用旧目标 id（应该是新目标）')
+  assert.equal(created.phase, 'blocked', '新目标建立后立刻停到谷期')
+  console.log('ok 27 已完成目标 + 观望期间新消息：另立新目标（不追加、不吞、停到谷期）')
 }
 
 // ── 28. 谷期提示：策略在谷期不生效（观望不会停），必须说清楚 ──────────────────

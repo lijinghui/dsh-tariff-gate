@@ -66,11 +66,14 @@ or D flipped it to B, or you set `defer` manually), a new message still runs **e
    objective, keeping the old content and the `【任务清单】`, and append the new requirement as extra checklist
    items; do nothing else*. If the model does not merge, the turn-end fallback appends your verbatim text to
    the objective, and the goal stays paused;
-3. **with no goal (or a completed one)**: the plain "reply in a sentence or two, call no tools" instruction;
-4. either way every **later step of that turn is rejected**, so the goal stays paused until the cheap window.
+3. **when the goal is already completed**: it is **not appended to** — a finished goal stays finished. The gate
+   injects a *new goal* instruction (*call `create_goal` for this new requirement, with a `【任务清单】`*); if the
+   model does not create one, the turn-end fallback creates it from your verbatim text and pauses it;
+4. **with no goal at all**: the same goal-handoff path — create a goal first, then pause it;
+5. either way every **later step of that turn is rejected**, so the goal stays paused until the cheap window.
 
-So repeated messages keep accumulating into the same goal (measured 2026-10-29: previously they were only
-acknowledged, never merged), while no work secretly starts.
+So messages are never lost, unfinished goals keep absorbing follow-ups, and a **completed goal starts a new
+goal** instead (corrected 2026-12-14), while no work secretly starts.
 
 > Why this is required (measured 2026-10-13): the host treats a `pre-step` `reject` as **discarding
 > every message that step claimed** (`dsh-agent-loop`:
@@ -95,13 +98,18 @@ gate performs a **goal handoff** instead:
    your message text (verbatim, prefixed with a note to decompose it later), so the content cannot be
    lost either way.
 
-### With a goal already paused, the new message is *merged*, not dropped
+### With an *unfinished* goal already paused, the new message is *merged*, not dropped
 
 It used to reject the step outright, so anything you typed while paused was read by nobody and landed
 nowhere. Now the gate allows one step and appends one instruction: *understand the user's new message,
 merge it into the existing goal with `update_goal` (`action="edit"`), keeping the old content and
 acceptance criteria, and do nothing else.* The goal then stays paused — `edit` does not change the
 phase, so it is never woken early.
+
+This merge applies **only to unfinished goals** (active / blocked / paused). A **completed goal is finished**:
+the gate instead instructs the model to `create_goal` a **new goal for the new requirement** (with a
+`【任务清单】`); if it does not, the turn-end fallback creates one from your words and pauses it. The old
+goal stays `complete` and is never appended to (corrected 2026-12-14).
 
 If the model does not merge it within `goalSetupMaxSteps`, or the turn simply ends, the gate appends
 your words to the goal objective itself (marked `追加需求 · <time>`) and keeps the goal blocked, so
