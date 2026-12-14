@@ -1820,4 +1820,17 @@ const ourBlockedGoal = {
   console.log('ok 43 周末/节假日全天谷期：内置 2026 放假区间 + 调休上班日覆盖')
 }
 
-console.log('\n全部通过：72 项断言组')
+// ── 44. 已 complete 的目标不能 resume（2026-12-14 b91c9bba 实况）────────────────────
+// 现场：核对指令让模型"恢复为进行中"，模型 update_goal resume → 宿主报
+// "cannot resume goal from phase complete; expected active or paused or blocked"，
+// 模型只能把目标留在 complete、2 项挂 [ ]。指令必须改成"别 resume；要补做就 create_goal 新目标"。
+{
+  const gate = readFileSync(new URL('../lib/gate.js', import.meta.url), 'utf8')
+  assert.ok(!gate.includes('恢复为进行中（update_goal action="resume"）'), '不能再叫模型从 complete 直接 resume')
+  assert.ok(gate.includes('不能再 resume'), '指令要点明 complete 目标不可 resume（宿主拒绝）')
+  assert.ok(gate.includes('create_goal'), '未勾完时：人类轮次应新建"补做剩余项"的新目标')
+  assert.ok(gate.includes('不要尝试 resume'), '按钮消息也要提醒不要尝试 resume')
+  console.log('ok 44 已 complete 目标不可 resume：指令改为"另建新目标补做剩余项"')
+}
+
+console.log('\n全部通过：73 项断言组')

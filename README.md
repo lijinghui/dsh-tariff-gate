@@ -213,6 +213,22 @@ objective 末尾（带 `追加需求 · 时间` 标记），目标同样保持 b
 
 面板照旧统计【暂不实施】条目并显示 **`⚠ 已完成·搁置 N`**，所以"搁置"永远是可见的，不会被伪装成"全完成"。
 
+### 已 `complete` 的目标不能 `resume`（1.8.23）
+
+2026-12-14 实况：某目标在 18:34 被模型先标成 `complete`（清单 0/11），闸门按「完成前先过清单」打回；
+模型把 9 项勾上后想按旧指令"恢复为进行中"，宿主直接报错：
+
+```
+cannot resume goal "…" from phase "complete"; expected active or paused or blocked
+```
+
+即 **`resume` 只接受 active / paused / blocked，`complete` 是终态**。所以 1.8.23 起核对指令改为：
+
+- 清单还有 `- [ ]`：**不要尝试 resume**；
+- **人类轮次**里：用 `create_goal` 给"补做剩余 N 项"新建一个带【任务清单】的新目标；
+- **自动轮次**（`create_goal` 也会因人类轮次校验被拒）：直接告诉用户"还差哪几项，回我一句就给这几项开新目标"，不要空转。
+
+
 > 更根本的建议：清单条目要写**做什么 + 验收**，不要写"去改某个 goal id"——跨目标的事应由新目标承接。
 
 
@@ -396,7 +412,7 @@ goals.block(agent, { id, revision }, { code: 'tariff-gate-peak', message: '…' 
 npm test        # = node test/smoke.mjs && node test/policy-http.mjs
 ```
 
-`test/smoke.mjs` 用假宿主上下文驱动插件，不需要 dsh 进程，共 **72 组断言**，覆盖：`Config` 默认值、
+`test/smoke.mjs` 用假宿主上下文驱动插件，不需要 dsh 进程，共 **73 组断言**，覆盖：`Config` 默认值、
 `defineTool` schema 校验、峰期阻断、谷期恢复、不碰他人目标、pre-step 各条路径（A / B / C / D / 谷期 /
 启动静默期 / 自动目标轮 / `defer` / hold 期间消息落地），目标交接全链路（原话保留 → 目标建立即阻塞
 → 模型不建时按原话兜底 → 轮末收口），**会话策略路由**（`/policy` 的 ask / pass / defer 三态），
