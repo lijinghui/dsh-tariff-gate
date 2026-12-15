@@ -22,8 +22,10 @@ jobs:
           node-version: 24
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Use a recent npm (trusted publishing needs npm >= 11.5.1)
-        run: npm install -g npm@latest
+      - name: Check npm version (trusted publishing needs npm >= 11.5.1)
+        # Node 24 自带的 npm（11.19.x）已满足；不要升级到 npm 12 —— 它在没有 lockfile 的仓库里
+        # `npm install --no-save` 会报 "Cannot read properties of null (reading 'children')"（CI 实测 2026-12-15）。
+        run: npm --version
 
       - name: Install DSH runtime peer deps (tests import them)
         # 测试会 import lib/gate.js → @deepseek-ai/{schemastery,dsh-llm,dsh-tools}；
