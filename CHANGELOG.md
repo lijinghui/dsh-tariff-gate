@@ -2,6 +2,12 @@
 
 本文件记录每个发布版本相对上一版的差异。发新版本时（tag `v<version>` 之前）**必须**在顶部加一条。
 
+## 1.8.26 — 2026-12-15
+
+- **修：峰期选 B（观望）后 UI 不切到「观望到谷期」**。现场：新会话 / 无目标模式下选 B，闸门走"目标交接"分支（先放行一步让模型 `create_goal` 再阻塞），但这条分支漏了 `deferred.set(sid, turn)`，导致 `/tariff-gate-tasks/goals` 的 `policies` 与状态文件 `sessionPolicies` 都还是 `ask` —— 面板高亮「❓ 逐步询问」、胶囊不显示「⏸ 观望到谷期」。
+- 修复：在无目标交接分支也记 `deferred.set(sid, turn)`（与"已有目标"、"已完成目标"两条 B 分支一致）；任务照旧拆分并停到谷期，面板/胶囊在 5 秒轮询内自动刷新为「观望到谷期」。
+- 测试：5a / 5b 增加断言（选 B 后立刻 `deferred`、`sessionPolicies` 为 `defer`，目标建立并阻塞后仍为 `defer`）；smoke 73 组 + HTTP 全绿。
+
 ## 1.8.25 — 2026-12-15
 
 - **super agent 集成**：`lib/gate.js` 末尾新增 `ctx.provide('tariffGate', { phase, paused, sessionPolicy, setSessionPolicy })`，供其它宿主插件（lneoi-moss 等）实时读取峰谷状态、为 Worker 会话设置 `ask / pass / defer` 策略；不改变本插件原有行为。

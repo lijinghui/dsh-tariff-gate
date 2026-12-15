@@ -391,6 +391,11 @@ const humanMessage = {
   assert.ok(instruction.content[0].text.includes('create_goal'), '指令必须要求建立目标')
   assert.ok(instruction.content[0].text.includes('【任务清单】'), '建目标指令必须要求写出任务清单（功能2 方案A）')
   assert.equal(h.userQuestions.asked, 1)
+  // 2026-12-15 回归：选 B 走"无目标交接"时也必须立刻记为 defer，
+  // 否则面板仍高亮「逐步询问」、胶囊不显示「观望到谷期」（用户实测）。
+  const state5a = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'tariff-gate-state.json'), 'utf8'))
+  assert.ok(state5a.deferredSessions.includes('session-test'), '无目标选 B：应立刻记为 deferred')
+  assert.equal(state5a.sessionPolicies['session-test'], 'defer', '无目标选 B：sessionPolicies 应为 defer（面板据此显示观望到谷期）')
   console.log('ok 5a 无目标模式选 B：原始内容原样保留 + 追加"只建目标"指令')
 }
 
@@ -407,6 +412,8 @@ const humanMessage = {
   assert.equal(blocks.length, 1)
   assert.equal(blocks[0].reason.code, BLOCK_CODE, '阻塞要带归属 code，谷期才能自动认领恢复')
   assert.equal(h.goalStates['session-test'].phase, 'blocked')
+  const state5b = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'tariff-gate-state.json'), 'utf8'))
+  assert.equal(state5b.sessionPolicies['session-test'], 'defer', '目标已建并暂停后：策略仍应是 defer（面板显示观望到谷期，不是逐步询问）')
   console.log('ok 5b 目标交接：目标一建立就停到谷期并结束本轮')
 }
 
