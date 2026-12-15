@@ -29,8 +29,16 @@ jobs:
 
       - name: Install DSH runtime peer deps (tests import them)
         # 测试会 import lib/gate.js → @deepseek-ai/{schemastery,dsh-llm,dsh-tools}；
-        # 这些 peer 在用户机器上由 dsh 运行时提供，CI 里要自己装一份（只装不保存）。
-        run: npm install --no-save --no-package-lock --no-audit --no-fund @deepseek-ai/dsh@0.1.7-rc.2
+        # 这些 peer 在用户机器上由 dsh 运行时提供，CI 里要自己装一份。
+        # 装到独立临时目录再软链 node_modules —— 直接在本仓库(peerDependencies、无 lockfile)
+        # `npm install --no-save` 会让 npm 报 "Cannot read properties of null (reading 'children')"。
+        run: |
+          mkdir -p "$RUNNER_TEMP/dshdeps"
+          cd "$RUNNER_TEMP/dshdeps"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund @deepseek-ai/dsh@0.1.7-rc.2
+          ln -s "$RUNNER_TEMP/dshdeps/node_modules" "$GITHUB_WORKSPACE/node_modules"
+        shell: bash
 
       - name: Tag must match package.json version
         run: |
