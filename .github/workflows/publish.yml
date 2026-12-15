@@ -8,7 +8,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: read
+  contents: write # 创建 GitHub Release（上传 tarball 资产）
   id-token: write # 签发 OIDC 身份令牌（Trusted Publishing 必需）
 
 jobs:
@@ -55,3 +55,29 @@ jobs:
 
       - name: Publish (OIDC, with provenance)
         run: npm publish --access public --provenance
+
+      - name: Pack tarball for GitHub Release
+        run: npm pack --pack-destination dist
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          # 从 CHANGELOG.md 抽出版本小节作为 release notes（无则回退一句）
+          VERSION="$VERSION" node -e '
+            const fs = require("fs");
+            const v = process.env.VERSION;
+            const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const md = fs.readFileSync("CHANGELOG.md", "utf8");
+            const m = md.match(new RegExp("## " + esc(v) + "[^\\n]*\\n([\\s\\S]*?)(?=\\n## |$)"));
+            fs.writeFileSync("release-notes.md", (m ? m[1].trim() : "Release v" + v) + "\n");
+          '
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "release $GITHUB_REF_NAME already exists — skip"
+          else
+            gh release create "$GITHUB_REF_NAME" "dist/dsh-tariff-gate-${VERSION}.tgz" \
+              --title "v${VERSION}" \
+              --notes-file release-notes.md \
+              --verify-tag
+          fi
