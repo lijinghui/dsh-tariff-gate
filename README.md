@@ -468,6 +468,31 @@ profile 的 patch 层是**热加载**的 —— dsh 确实会把这一行销毁�
 **从未被解析过**的新路径。没有 query-string 后门 —— 路径形式的 name 会走
 `pathToFileURL(resolve(...))`，`?v=2` 会被当成文件名的一部分。除此之外就是重启 dsh。
 
+## 发布：Git tag → npm 自动发布
+
+仓库带 `.github/workflows/publish.yml`：推送一个 `v<version>` 标签，GitHub Actions 会自动
+
+1. 校验标签与 `package.json` 的 `version` 一致；
+2. 跑 `npm test`（smoke + HTTP，共 73 组断言）；
+3. 用 **npm Trusted Publishing（OIDC）** 发布到 npm —— 不需要 `NPM_TOKEN`，并附带 provenance。
+
+首次启用需要在 npmjs.com 的包设置里登记一次 Trusted Publisher：
+**dsh-tariff-gate → Settings → Trusted Publisher → Add GitHub Actions**
+（Organization/user: `lijinghui`，Repository: `dsh-tariff-gate`，Workflow filename: `publish.yml`，Environment 留空）。
+要求 npm CLI ≥ 11.5.1（workflow 里已 `npm install -g npm@latest`）。
+
+发新版本时：
+
+```bash
+# 改代码 → 改 package.json 的 version（例如 1.8.25）→ 提交
+git add -A && git commit -m "feat: 1.8.25 …" && git push origin main
+git tag v1.8.25 && git push origin v1.8.25     # 触发自动发布
+```
+
+> npm 对全新版本有 24 小时冷却期：刚发布的版本，用户执行 `dsh plugin add dsh-tariff-gate` 时可能需要
+> 写明精确版本 `dsh-tariff-gate@1.8.25`，或等冷却结束。
+
 ## 许可
 
 MIT
+

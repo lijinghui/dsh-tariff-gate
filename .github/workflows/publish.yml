@@ -1,0 +1,42 @@
+name: Publish to npm
+
+# 推一个 v<version> 标签 → 自动跑测试 → 用 npm Trusted Publishing (OIDC) 发布。
+# 不需要 NPM_TOKEN；前提是在 npm 包的 Settings → Trusted Publisher 里登记了本仓库 + 本文件。
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  id-token: write # 签发 OIDC 身份令牌（Trusted Publishing 必需）
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Use a recent npm (trusted publishing needs npm >= 11.5.1)
+        run: npm install -g npm@latest
+
+      - name: Tag must match package.json version
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          TAG="${GITHUB_REF_NAME#v}"
+          echo "package.json=$PKG tag=$TAG"
+          if [ "$PKG" != "$TAG" ]; then
+            echo "::error::Git tag v$TAG does not match package.json version $PKG"
+            exit 1
+          fi
+
+      - name: Tests
+        run: npm test
+
+      - name: Publish (OIDC, with provenance)
+        run: npm publish --access public --provenance
