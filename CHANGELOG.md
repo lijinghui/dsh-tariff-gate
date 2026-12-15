@@ -2,6 +2,10 @@
 
 本文件记录每个发布版本相对上一版的差异。发新版本时（tag `v<version>` 之前）**必须**在顶部加一条。
 
+## 1.8.27 — 2026-12-15
+
+- **CI 动作升级**：`.github/workflows/publish.yml` 的 `actions/checkout@v4` → `@v7`、`actions/setup-node@v4` → `@v7`（两者都已改用 Node 24 运行时），消除发版日志里的 `Node.js 20 is deprecated ... node24` 警告；发布流程本身不变（tag 校验 → 测试 → OIDC Trusted Publishing + provenance）。
+
 ## 1.8.26 — 2026-12-15
 
 - **修：峰期选 B（观望）后 UI 不切到「观望到谷期」**。现场：新会话 / 无目标模式下选 B，闸门走"目标交接"分支（先放行一步让模型 `create_goal` 再阻塞），但这条分支漏了 `deferred.set(sid, turn)`，导致 `/tariff-gate-tasks/goals` 的 `policies` 与状态文件 `sessionPolicies` 都还是 `ask` —— 面板高亮「❓ 逐步询问」、胶囊不显示「⏸ 观望到谷期」。
