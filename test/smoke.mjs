@@ -1809,25 +1809,25 @@ const ourBlockedGoal = {
 }
 
 // ── 43. 周末 / 法定节假日 = 全天谷期（2026-12-05 用户反馈"没有生效"）──────────────
-// 2026 年放假安排来源：国办发明电〔2025〕7号（gov.cn 202511/content_7047091.htm）。
+// 2027 年放假安排来源：国办发明电〔2026〕10号（gov.cn 202611/content_7085101.htm，2026-11-05 发布）。
 {
   const resolvedCfg = Config({})
   assert.equal(resolvedCfg.weekendsAreValley, true, '周末默认全天谷期')
-  assert.equal(resolvedCfg.holidayRanges.length, 7, '默认内置 2026 年 7 个放假区间')
-  assert.equal(resolvedCfg.makeupWorkdays.length, 6, '默认内置 2026 年 6 个调休上班日')
+  assert.equal(resolvedCfg.holidayRanges.length, 7, '默认内置 2027 年 7 个放假区间')
+  assert.equal(resolvedCfg.makeupWorkdays.length, 5, '默认内置 2027 年 5 个调休上班日')
 
-  // 2026-12-05 是周六；2026-10-01 在国庆区间；2026-02-14 是调休上班的周六。
-  const saturday = new Date(2026, 11, 5, 10, 0, 0)
-  const nationalDay = new Date(2026, 9, 1, 10, 0, 0)
-  const makeupSaturday = new Date(2026, 1, 14, 10, 0, 0)
+  // 2027-12-04 是周六；2027-10-01 在国庆区间；2027-02-14 是调休上班的周日。
+  const saturday = new Date(2027, 11, 4, 10, 0, 0)
+  const nationalDay = new Date(2027, 9, 1, 10, 0, 0)
+  const makeupSunday = new Date(2027, 1, 14, 10, 0, 0)
   assert.equal(fullDayValleyReason(saturday, resolvedCfg), 'weekend')
   assert.equal(fullDayValleyLabel('weekend'), '周末')
   assert.equal(fullDayValleyReason(nationalDay, resolvedCfg), 'holiday')
-  assert.equal(fullDayValleyReason(makeupSaturday, resolvedCfg), '', '调休上班日优先：按正常窗口判断')
+  assert.equal(fullDayValleyReason(makeupSunday, resolvedCfg), '', '调休上班日优先：按正常窗口判断')
   assert.equal(fullDayValleyReason(saturday, { weekendsAreValley: false, holidayRanges: resolvedCfg.holidayRanges, makeupWorkdays: resolvedCfg.makeupWorkdays }), '', '关掉周末全天谷期后按窗口判断')
-  assert.equal(fullDayValleyReason(saturday, { ...resolvedCfg, makeupWorkdays: ['2026-12-05'] }), '', '调休上班日覆盖周末')
-  assert.equal(fullDayValleyReason(new Date(2026, 11, 4, 10, 0, 0), resolvedCfg), '', '普通工作日不享受全天谷期')
-  console.log('ok 43 周末/节假日全天谷期：内置 2026 放假区间 + 调休上班日覆盖')
+  assert.equal(fullDayValleyReason(saturday, { ...resolvedCfg, makeupWorkdays: ['2027-12-04'] }), '', '调休上班日覆盖周末')
+  assert.equal(fullDayValleyReason(new Date(2027, 11, 3, 10, 0, 0), resolvedCfg), '', '普通工作日不享受全天谷期')
+  console.log('ok 43 周末/节假日全天谷期：内置 2027 放假区间 + 调休上班日覆盖')
 }
 
 // ── 44. 已 complete 的目标不能 resume（2026-12-14 b91c9bba 实况）────────────────────
