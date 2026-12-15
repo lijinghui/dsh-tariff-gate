@@ -25,6 +25,11 @@ jobs:
       - name: Use a recent npm (trusted publishing needs npm >= 11.5.1)
         run: npm install -g npm@latest
 
+      - name: Install DSH runtime peer deps (tests import them)
+        # 测试会 import lib/gate.js → @deepseek-ai/{schemastery,dsh-llm,dsh-tools}；
+        # 这些 peer 在用户机器上由 dsh 运行时提供，CI 里要自己装一份（只装不保存）。
+        run: npm install --no-save --no-package-lock --no-audit --no-fund @deepseek-ai/dsh@0.1.7-rc.2
+
       - name: Tag must match package.json version
         run: |
           PKG=$(node -p "require('./package.json').version")
