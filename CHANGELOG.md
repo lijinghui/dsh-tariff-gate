@@ -1,0 +1,55 @@
+# Changelog
+
+本文件记录每个发布版本相对上一版的差异。发新版本时（tag `v<version>` 之前）**必须**在顶部加一条。
+
+## 1.8.25 — 2026-12-15
+
+- **super agent 集成**：`lib/gate.js` 末尾新增 `ctx.provide('tariffGate', { phase, paused, sessionPolicy, setSessionPolicy })`，供其它宿主插件（lneoi-moss 等）实时读取峰谷状态、为 Worker 会话设置 `ask / pass / defer` 策略；不改变本插件原有行为。
+- **自动发布流程**：新增 `.github/workflows/publish.yml` —— 推 `v<version>` 标签即触发 GitHub Actions：校验 tag 与 `package.json` 版本一致 → 跑测试 → 以 npm Trusted Publishing（OIDC，带 provenance）发布，无需 token/OTP。
+- **CI 环境修复**：测试会 import DSH 运行时 peer 依赖（`@deepseek-ai/{schemastery,dsh-llm,dsh-tools}`），workflow 里把 `@deepseek-ai/dsh@0.1.7-rc.2` 装到临时目录并软链 `node_modules`（避免 npm 在无 lockfile 仓库 `--no-save` 的 `children` 报错）。
+- **文档**：README 增加「发布：Git tag → npm 自动发布」；`market-index.json` 补 1.8.24 / 1.8.25。
+
+## 1.8.24 — 2026-12-15
+
+- 仅版本号变化（代码与 1.8.23 相同）：npm 首次发布走暂存流程（staged publishing）需要新版本号。
+
+## 1.8.23 — 2026-12-14
+
+- **已 `complete` 的目标不可 `resume`**：1.8.15 的「完成前先过清单」指令写着"恢复为进行中（update_goal resume）"，但宿主 `resume` 只接受 active / paused / blocked，`complete` 是终态（实测报 `cannot resume goal from phase "complete"`）。
+- 改为：清单还有 `- [ ]` 时**不要尝试 resume**；人类轮次用 `create_goal` 给"补做剩余 N 项"另建带【任务清单】的新目标；自动轮次直接告诉用户还差哪几项。
+- 按钮 `/reconcile` 的消息文案同步修正。
+- 新测试组 44；smoke 73 组。
+
+## 1.8.22 — 2026-12-14
+
+- **已完成的目标不再吸收新需求**：`holdDeliverStep` 的并入分支要求 `phase !== 'complete'`；目标已 complete 时改为 `goalSetup` + 新指令，明确"旧目标已完结，请为新需求 create_goal 另立新目标（带【任务清单】），不要 update_goal 追加"；模型没建时轮末兜底新建目标并 block 到谷期。
+- 决策 `hold-new-goal-start`（带 `replacedCompleteGoal`）/ `hold-handoff-start`。
+- 改写测试组 19 / 20 / 22b / 27；smoke 72 组。
+
+## 1.8.21 — 2026-12-14
+
+- 周末 + 2026 年法定节假日全天按**谷期**处理。
+
+## 1.8.20 — 2026-12-14
+
+- 修复假完成检测误报：只认「**关键字 + 冒号**」形式的清单条目。
+
+## 1.8.19 — 2026-12-14
+
+- 快照失效时给出警示：以 `get_goal` 的最新结果为准。
+
+## 1.8.18 — 2026-12-14
+
+- 不可执行项（如 stale goal ref）允许移入 objective 末尾【暂不实施】，但**必须写原因 + 证据**；面板显示「⚠ 已完成·搁置 N」。
+
+## 1.8.17 — 2026-12-14
+
+- 状态里显示 `pausedByGate`（哪些目标是闸门暂停的）。
+
+## 1.8.16 — 2026-12-14
+
+- 新增「🧾核对清单」按钮：调用 `/reconcile`（以 `source.kind = user` 消息 + `agent.followup` 触发）。
+
+## 1.8.15 — 2026-12-14
+
+- 假完成检测：清单还有 `- [ ]` 却标完成时注入「完成前先过清单」核对指令；禁止未做的项标 `[x]`、禁止把未做项搬出清单。

@@ -489,6 +489,8 @@ git add -A && git commit -m "feat: 1.8.25 …" && git push origin main
 git tag v1.8.25 && git push origin v1.8.25     # 触发自动发布
 ```
 
+发版前先在 `CHANGELOG.md` 顶部写清本版相对上一版的差异（改了哪些行为/接口/文档），并在给用户的说明里列出来。
+
 > npm 对全新版本有 24 小时冷却期：刚发布的版本，用户执行 `dsh plugin add dsh-tariff-gate` 时可能需要
 > 写明精确版本 `dsh-tariff-gate@1.8.25`，或等冷却结束。
 
