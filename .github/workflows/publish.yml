@@ -54,10 +54,19 @@ jobs:
         run: npm test
 
       - name: Publish (OIDC, with provenance)
-        run: npm publish --access public --provenance
+        # 幂等：版本已发布（重跑 / 重打 tag）时跳过，避免 npm 409/403 让后续 Release 步骤跑不到
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "dsh-tariff-gate@${VERSION}" version > /dev/null 2>&1; then
+            echo "dsh-tariff-gate@${VERSION} already published on npm — skip publish"
+          else
+            npm publish --access public --provenance
+          fi
 
       - name: Pack tarball for GitHub Release
-        run: npm pack --pack-destination dist
+        run: |
+          mkdir -p dist
+          npm pack --pack-destination dist
 
       - name: Create GitHub Release
         env:
