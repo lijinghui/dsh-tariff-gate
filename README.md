@@ -412,7 +412,7 @@ goals.block(agent, { id, revision }, { code: 'tariff-gate-peak', message: '…' 
 npm test        # = node test/smoke.mjs && node test/policy-http.mjs
 ```
 
-`test/smoke.mjs` 用假宿主上下文驱动插件，不需要 dsh 进程，共 **73 组断言**，覆盖：`Config` 默认值、
+`test/smoke.mjs` 用假宿主上下文驱动插件，不需要 dsh 进程，共 **74 组断言**，覆盖：`Config` 默认值、
 `defineTool` schema 校验、峰期阻断、谷期恢复、不碰他人目标、pre-step 各条路径（A / B / C / D / 谷期 /
 启动静默期 / 自动目标轮 / `defer` / hold 期间消息落地），目标交接全链路（原话保留 → 目标建立即阻塞
 → 模型不建时按原话兜底 → 轮末收口），**会话策略路由**（`/policy` 的 ask / pass / defer 三态），
@@ -473,7 +473,7 @@ profile 的 patch 层是**热加载**的 —— dsh 确实会把这一行销毁�
 仓库带 `.github/workflows/publish.yml`：推送一个 `v<version>` 标签，GitHub Actions 会自动
 
 1. 校验标签与 `package.json` 的 `version` 一致；
-2. 跑 `npm test`（smoke + HTTP，共 73 组断言）；
+2. 跑 `npm test`（smoke + HTTP，共 74 组断言）；
 3. 用 **npm Trusted Publishing（OIDC）** 发布到 npm —— 不需要 `NPM_TOKEN`，并附带 provenance。
 
 首次启用需要在 npmjs.com 的包设置里登记一次 Trusted Publisher：

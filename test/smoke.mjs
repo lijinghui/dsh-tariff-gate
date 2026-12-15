@@ -798,7 +798,9 @@ const ourBlockedGoal = {
   })
   applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
   const { decision } = await runPreStep(h.handlers['agent/pre-step'], { turn: 3, step: 1, messages: [humanMessage] })
-  assert.equal(decision.messages.length, 1, '已有【任务清单】就不再插话')
+  const reminders = decision.messages.filter((m) => String(m.content[0].text).includes('先列任务再执行'))
+  assert.equal(reminders.length, 0, '已有【任务清单】就不再插话（只保留用户原话 + 峰期放行指令）')
+  assert.ok(decision.messages.some((m) => String(m.content[0].text).includes('峰期放行')), '选 A 仍应带峰期放行指令')
   console.log('ok 11b 目标已有【任务清单】：不再提醒（不打扰）')
 }
 
@@ -806,7 +808,8 @@ const ourBlockedGoal = {
   const h = makeHarness({ goal: { ...armedGoal }, answer: 'A：梭哈梭哈全部梭哈' })
   applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow(), planFirst: false })
   const { decision } = await runPreStep(h.handlers['agent/pre-step'], { turn: 3, step: 1, messages: [humanMessage] })
-  assert.equal(decision.messages.length, 1, 'planFirst=false 时完全不注入')
+  const reminders = decision.messages.filter((m) => String(m.content[0].text).includes('先列任务再执行'))
+  assert.equal(reminders.length, 0, 'planFirst=false 时完全不注入该提醒')
   console.log('ok 11c planFirst=false：完全关闭该提醒')
 }
 
@@ -1840,4 +1843,39 @@ const ourBlockedGoal = {
   console.log('ok 44 已 complete 目标不可 resume：指令改为"另建新目标补做剩余项"')
 }
 
-console.log('\n全部通过：73 项断言组')
+// ── 45. 峰期选 A 梭哈：注入「已放行」指令，压过旧提示词里的"非谷期暂停" ──────────
+// 现场：session-12f4f905 10:27，老会话的 system 提示词还留着"非谷期一律停手、只回
+// 「当前非谷期，暂停」"的旧规则；用户选了 A 梭哈、gate 放行后模型仍回复暂停。
+{
+  const h = makeHarness({ goal: null, answer: 'A：梭哈梭哈全部梭哈' })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  const passMsg = {
+    id: 'm-pass',
+    role: 'user',
+    content: [{ type: 'text', text: '帮我把 docs 从 git 跟踪里移除' }],
+    source: { kind: 'user' },
+  }
+  const { decision, nextCalled } = await runPreStep(h.handlers['agent/pre-step'], { turn: 9, step: 1, messages: [passMsg] })
+  assert.equal(nextCalled, true, '选 A 梭哈：必须放行')
+  assert.equal(decision.kind, 'enter')
+  const last = decision.messages[decision.messages.length - 1]
+  const txt = last.content[0].text
+  assert.ok(txt.includes('峰谷闸门 · 峰期放行'), '选 A 后应追加「峰期放行」指令')
+  assert.ok(txt.includes('不要因为当前是峰期而暂停'), '要明确要求不要按峰期暂停')
+  assert.ok(txt.includes('以用户这次明确的选择为准'), '要告知旧提示词里的非谷期规则让位于用户的选择')
+  assert.equal(h.goals.calls.filter((c) => c.op === 'block').length, 0, '梭哈不应阻塞目标')
+  // 同一回合下一步：pass 生效，不再弹问
+  const step2 = await runPreStep(h.handlers['agent/pre-step'], { turn: 9, step: 2, messages: [] })
+  assert.equal(step2.nextCalled, true)
+  assert.equal(h.userQuestions.asked, 1, '后续步骤不应再问 A/B/C/D')
+  // 本会话 pass 策略下，新一轮带人消息也要注入放行指令
+  const turn2 = await runPreStep(h.handlers['agent/pre-step'], { turn: 10, step: 1, messages: [passMsg] })
+  assert.equal(turn2.nextCalled, true)
+  assert.ok(
+    turn2.decision.messages.some((m) => (m.content?.[0]?.text || '').includes('峰期放行')),
+    'pass 策略下新的人类消息也应带「峰期放行」指令',
+  )
+  console.log('ok 45 峰期选 A 梭哈：注入「峰期放行」指令（压过旧的非谷期暂停规则）')
+}
+
+console.log('\n全部通过：74 项断言组')

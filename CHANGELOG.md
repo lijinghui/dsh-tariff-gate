@@ -2,6 +2,12 @@
 
 本文件记录每个发布版本相对上一版的差异。发新版本时（tag `v<version>` 之前）**必须**在顶部加一条。
 
+## 1.8.28 — 2026-12-15
+
+- **修：峰期选了 A 梭哈后模型仍按旧规则暂停**。现场：session-12f4f905 10:27，用户发消息后闸门弹 A/B/C/D，用户选了 A（`ask-answer choice=A` → `pass`），但该老会话的 system 提示词/摘要里还留着"非谷期一律停手、只回「当前非谷期，暂停」"的旧规则，模型放行后仍回复"当前非谷期，暂停"（直到用户再发一句「继续，我选了梭哈」并查 `tariff_gate status` 看到 pass 才开工）。
+- 修复：闸门在峰期放行（选 A / C / D，或面板策略 `pass`）时，往决策消息里追加一条 `tariff-gate` 来源的「峰谷闸门 · 峰期放行」指令：明确用户已授权峰期照跑、不要用 Get-Date 自查后暂停、旧提示词里的非谷期规则以用户这次选择为准。
+- 测试：新增组 45（A 梭哈注入放行指令 + 后续步骤不再弹问 + pass 策略下新消息也注入）；11b/11c 改为按提醒文案断言；smoke **74 组** + HTTP 全绿；README 计数更新。
+
 ## 1.8.27 — 2026-12-15
 
 - **CI 动作升级**：`.github/workflows/publish.yml` 的 `actions/checkout@v4` → `@v7`、`actions/setup-node@v4` → `@v7`（两者都已改用 Node 24 运行时），消除发版日志里的 `Node.js 20 is deprecated ... node24` 警告；发布流程本身不变（tag 校验 → 测试 → OIDC Trusted Publishing + provenance）。
