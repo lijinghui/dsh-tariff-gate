@@ -2,7 +2,7 @@
 
 [English](README.en.md) | 中文
 
-给 [dsh](https://github.com/deepseek-ai/deepseek-harness) 用的**峰谷计费闸门**。
+给 [dsh](https://github.com/deepseek-ai/deepseek-harness) 用的**峰谷（谷峰）计费闸门**——峰期暂停、谷期自动恢复，省钱省 token。
 
 按时间计价的模型在便宜时段能省下不少，这个插件让 agent 自动尊重这条边界：
 
