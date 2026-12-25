@@ -2,6 +2,19 @@
 
 本文件记录每个发布版本相对上一版的差异。发新版本时（tag `v<version>` 之前）**必须**在顶部加一条。
 
+## 1.8.33 — 2026-12-25
+
+- **修复选 E「等到晚上 8 点」后新目标被标成「已阻塞——需要你处理」而不是闸门暂停**（用户 15:31 截图反馈）：
+  - 根因：1.8.32 的 sleep 分支在拒绝步骤前没有调用 `stopGoalForPeak`；选 E 时若旧目标已完成、新目标在随后几步才建好，
+    新目标会留在 `active`，下一步被 sleep 分支直接 `reject`；此时宿主 `dsh-goal-round-driver` 会把这次「目标轮被拒」
+    写成 `{code:'prompt-rejected', message:'Goal round was rejected before entering its step.'}`，覆盖掉闸门归属。
+  - 修复：sleep 分支拒绝前先把 active 目标 block 成闸门归属（`tariff-gate-peak`，并带 20:00 文案）；
+    目标交接 / 追加并入进行中时交由 goalSetup / goalMerge 分支收口（建好 / 并好立刻 block），兜底建目标后也会 block。
+  - 兼容：宿主 `prompt-rejected`（同一文案）也认作闸门暂停（`isGateBlockedReason`）——面板显示闸门暂停/已暂停到 20:00，
+    谷期与 20:00 到点的 `resumeAll` / `wakeDue` 都会自动恢复。
+  - 面板：`blockedBanner` / `phaseLabelOf` / 胶囊改用 `ownedByGate`（含 prompt-rejected）；sleep 策略下的提示文案改为「已暂停到 20:00」。
+  - 测试：新增组 47（选 E + 旧目标完成 → 建新目标 → 下一步 block 成闸门归属 → 目标轮被拒仍保持闸门 code；prompt-rejected 旧阻塞谷期自动恢复）；smoke **76 组** + HTTP 全绿。
+
 ## 1.8.32 — 2026-12-25
 
 - **新增选项 E：夜盘挂单，8点再梭哈**（峰期询问 A/B/C/D 之外的第 5 个选项）：含义是「晚上 8 点（20:00 本地时间）再开工」。

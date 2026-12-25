@@ -186,7 +186,9 @@
             ? h(
                 'div',
                 { key: 'gatepause', style: { fontSize: 11.5, marginBottom: 6, color: '#3fb950' } },
-                '⏸ 目标已被闸门暂停（峰期暂停）：进入谷期会自动继续，无需你操作。下面三态只影响**未来峰期**的询问方式，不是当前状态。',
+                current === 'sleep'
+                  ? '⏸ 目标已暂停（等到晚上 20:00）：到点会自动继续，无需你操作。下面四态只影响**未来峰期**的询问方式，不是当前状态。'
+                  : '⏸ 目标已被闸门暂停（峰期暂停）：进入谷期会自动继续，无需你操作。下面四态只影响**未来峰期**的询问方式，不是当前状态。',
               )
             : null,
           h(
@@ -223,7 +225,9 @@
             'div',
             { key: 'cur', style: { fontSize: 11, marginTop: 5, opacity: 0.68 } },
             pausedByGate
-              ? '当前：⏸ 峰期已暂停（闸门）—— 谷期自动继续；下面的「' + currentMeta.label + '」只对未来峰期生效。'
+              ? (current === 'sleep'
+                ? '当前：⏸ 已暂停到 20:00 —— 到点自动继续；下面的「' + currentMeta.label + '」只对未来峰期生效。'
+                : '当前：⏸ 峰期已暂停（闸门）—— 谷期自动继续；下面的「' + currentMeta.label + '」只对未来峰期生效。')
               : '当前：' + currentMeta.icon + ' ' + currentMeta.label + ' —— ' + currentMeta.desc,
           ),
           err ? h('div', { key: 'err', style: { fontSize: 11.5, marginTop: 5, color: '#f85149' } }, '切换失败：' + err) : null,
@@ -493,12 +497,21 @@
         )
       }
 
+      /** 是否闸门（或宿主 goal-round-driver 代替闸门写入的 prompt-rejected）暂停的目标。 */
+      function isGateGoalBlocked(goal) {
+        if (!goal || goal.phase !== 'blocked') return false
+        if (goal.ownedByGate === true) return true
+        var info = goal.blocked || {}
+        return info.code === 'tariff-gate-peak' || (info.code === 'prompt-rejected' && info.message === 'Goal round was rejected before entering its step.')
+      }
+
       /** 阻塞横幅：闸门的峰期暂停（无需人操作）与"卡在人身上"要区分开。 */
       function blockedBanner(goal) {
         var isBlocked = goal && goal.phase === 'blocked'
         if (!isBlocked) return null
         var info = goal.blocked || {}
-        var gateBlock = info.code === 'tariff-gate-peak'
+        var gateBlock = isGateGoalBlocked(goal)
+        var sleepHold = gateBlock && String(info.message || '').indexOf('20:00') >= 0
         var accent = gateBlock ? '#d29922' : '#f85149'
         return h(
           'div',
@@ -514,7 +527,9 @@
           h(
             'div',
             { style: { fontWeight: 700, fontSize: 12.5 } },
-            gateBlock ? '⏸ 峰期已暂停（谷期自动继续，无需你操作）' : '⛔ 已阻塞 —— 需要你处理',
+            gateBlock
+              ? (sleepHold ? '⏸ 已暂停到 20:00（到点自动继续，无需你操作）' : '⏸ 峰期已暂停（谷期自动继续，无需你操作）')
+              : '⛔ 已阻塞 —— 需要你处理',
           ),
           info.message ? h('div', { style: { fontSize: 12, marginTop: 4, ...MUTED } }, '原因：' + info.message) : null,
           gateBlock
@@ -534,8 +549,9 @@
         if (goal.phase === 'complete') return '已完成'
         if (goal.phase === 'active') return '谷期运行中'
         if (goal.phase === 'blocked') {
-          var code = goal.blocked && goal.blocked.code
-          return code === 'tariff-gate-peak' ? '峰期已暂停（闸门）' : '已阻塞（需要人处理）'
+          var info = goal.blocked || {}
+          if (isGateGoalBlocked(goal)) return String(info.message || '').indexOf('20:00') >= 0 ? '已暂停到 20:00（闸门）' : '峰期已暂停（闸门）'
+          return '已阻塞（需要人处理）'
         }
         return goal.badge || String(goal.phase || '')
       }
@@ -861,8 +877,8 @@
         // 胶囊常驻（最差是 📋 图标），点开能看到策略与拆解条件；有目标/有策略时显示得更丰富。
         var tasks = goal ? goal.tasks || { total: 0, done: 0, remaining: 0, current: '', items: [] } : { total: 0, done: 0, remaining: 0, current: '', items: [] }
         var info = goal ? goal.blocked || {} : {}
-        var needAction = goal ? goal.phase === 'blocked' && info.code !== 'tariff-gate-peak' : false
-        var gateBlock = goal ? goal.phase === 'blocked' && info.code === 'tariff-gate-peak' : false
+        var gateBlock = isGateGoalBlocked(goal)
+        var needAction = goal ? goal.phase === 'blocked' && !gateBlock : false
         // 已完成但清单还有没勾的项：显示 ⚠ 而不是 ✅，避免"到底完成没完成"的歧义。
         var incompleteChecklist = goal ? goal.phase === 'complete' && tasks.remaining > 0 : false
         // 假完成 / 有搁置项：也不能显示成干净的 ✅。

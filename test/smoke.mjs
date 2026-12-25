@@ -1941,4 +1941,59 @@ const ourBlockedGoal = {
   }
 }
 
-console.log('\n全部通过：75 项断言组')
+// ── 47. 选 E 后新建目标：拒绝前必须 block 成闸门归属；宿主的 prompt-rejected 也要认作闸门暂停 ──
+{
+  const RealDate = globalThis.Date
+  let fakeNow = new RealDate(2026, 11, 25, 15, 30, 0, 0).getTime()
+  class FakeDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(fakeNow)
+      else super(...args)
+    }
+    static now() { return fakeNow }
+  }
+  globalThis.Date = FakeDate
+  try {
+    const completeGoal = { ...armedGoal, phase: 'complete', activation: 'disarmed' }
+    const h = makeHarness({ goal: completeGoal, answer: 'E：夜盘挂单，8点再梭哈' })
+    applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: ['12:00-14:00', '18:00-09:00'] })
+    // 用户发消息 → 选 E → 旧目标已完成 → 走"另立新目标"交接
+    const s1 = await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
+    assert.equal(s1.nextCalled, true, '选 E + 已完成目标：先放行建新目标')
+    // 模拟模型建了新目标（active + armed）
+    h.goals.create({ id: 'session-test' }, { objective: '帮我推送上 git\n\n【任务清单】\n- [ ] 1. push — 验收：远端一致' })
+    assert.equal(h.goalStates['session-test'].phase, 'active')
+    // 下一步（建完目标后）必须把新目标 block 成闸门归属，再 reject
+    const s2 = await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 2, messages: [] })
+    assert.equal(s2.nextCalled, false, '建完目标后这一步要被拦')
+    assert.deepEqual(s2.decision, { kind: 'reject' })
+    let st = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'tariff-gate-state.json'), 'utf8'))
+    assert.equal(st.goals.find((g) => g.session === 'session-test').blocked.code, BLOCK_CODE, '新目标必须带闸门归属 code（不能留 active 给宿主写 prompt-rejected）')
+    assert.ok(String(st.goals.find((g) => g.session === 'session-test').blocked.message).includes('20:00'), '阻塞文案说明等到 20:00')
+    // 模拟宿主的目标轮：再次 pre-step 带 goal 来源 → 仍 reject，但 goal 保持闸门归属（不会被改成 prompt-rejected）
+    const goalRoundMsg = { id: 'm-goal', role: 'user', content: [{ type: 'text', text: '<goal_round>继续</goal_round>' }], source: { kind: 'goal', round: 1, goalId: 'g-created', revision: 1 } }
+    const s3 = await runPreStep(h.handlers['agent/pre-step'], { turn: 2, step: 1, messages: [goalRoundMsg] })
+    assert.equal(s3.nextCalled, false, '目标轮在 20:00 前仍被拦')
+    st = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'tariff-gate-state.json'), 'utf8'))
+    const blockedRow = st.goals.find((g) => g.session === 'session-test')
+    assert.equal(blockedRow.blocked.code, BLOCK_CODE, '目标轮被拒后 blockedReason 仍是闸门 code')
+    assert.equal(blockedRow.ownedByGate, true)
+    // 宿主已经把目标标成 prompt-rejected 时，也要认作闸门暂停，并且谷期能自动恢复
+    const h2 = makeHarness({
+      goal: { ...armedGoal, phase: 'blocked', activation: 'disarmed', blockedReason: { code: 'prompt-rejected', message: 'Goal round was rejected before entering its step.' } },
+      answer: 'C',
+    })
+    fakeNow = new RealDate(2026, 11, 25, 15, 30, 0, 0).getTime()
+    applyGate(h2.ctx, { startupGraceMs: 0, valleyWindows: ['12:00-14:00', '18:00-09:00'] })
+    let st2 = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'tariff-gate-state.json'), 'utf8'))
+    assert.equal(st2.goals.find((g) => g.session === 'session-test').ownedByGate, true, 'prompt-rejected + 宿主文案应认作闸门暂停')
+    fakeNow = new RealDate(2026, 11, 25, 18, 30, 0, 0).getTime()
+    h2.intervals[0]()
+    assert.equal(h2.goalStates['session-test'].phase, 'active', '谷期到了：被 prompt-rejected 阻塞的目标也要自动恢复')
+    console.log('ok 47 选 E 后新建目标：block 成闸门归属，宿主 prompt-rejected 也认作闸门暂停并可自动恢复')
+  } finally {
+    globalThis.Date = RealDate
+  }
+}
+
+console.log('\n全部通过：76 项断言组')
