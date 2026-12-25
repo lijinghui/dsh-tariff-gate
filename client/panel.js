@@ -99,11 +99,12 @@
 
       var MUTED = { opacity: 0.65 }
 
-      /** 三种会话策略：与宿主 setSessionPolicy 的 ask / pass / defer 一一对应。 */
+      /** 四种会话策略：与宿主 setSessionPolicy 的 ask / pass / defer / sleep 一一对应。 */
       var POLICY_OPTIONS = [
         { value: 'ask', icon: '❓', label: '逐步询问', desc: '峰期每一步都弹 A/B/C/D（重新触发门禁）' },
         { value: 'pass', icon: '⚡', label: '梭哈放行', desc: '本会话在本次峰期窗口内不再询问' },
         { value: 'defer', icon: '⏸', label: '观望到谷期', desc: '立刻暂停正在跑的目标，谷期自动继续' },
+        { value: 'sleep', icon: '🌙', label: '等到晚上8点', desc: '立刻暂停本会话，等到本地 20:00 再自动开工（夜盘挂单）' },
       ]
 
       /** 本会话当前策略；响应里没有这个会话就是 ask。 */
@@ -178,7 +179,7 @@
             ? h(
                 'div',
                 { key: 'valley', style: { fontSize: 11.5, marginBottom: 6, color: '#d29922' } },
-                '现在是谷期：闸门**不拦**（谷期本来就继续跑），所以点「观望」也不会停下 —— 策略从下一峰期起才生效。',
+                '现在是谷期：闸门**不拦**（谷期本来就继续跑），所以点「观望」也不会停下 —— 策略从下一峰期起才生效（「🌙 等到晚上8点」例外：它会立刻停到 20:00）。',
               )
             : null,
           pausedByGate

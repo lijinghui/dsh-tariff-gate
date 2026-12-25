@@ -115,6 +115,7 @@ function makeHarness({ goal, answer, extraAgents = [] }) {
   }
   const handlers = {}
   const handlerLists = {}
+  const intervalCallbacks = []
   const tools = []
   const webServerRoutes = []
   const webServer = {
@@ -163,7 +164,10 @@ function makeHarness({ goal, answer, extraAgents = [] }) {
       callback()
       return () => {}
     },
-    interval: () => () => {},
+    interval: (callback) => {
+      intervalCallbacks.push(callback)
+      return () => {}
+    },
     // 永不 resolve：模拟"用户在超时之前就回答了"，让 race 走回答分支（确定性）。
     timeout: () => new Promise(() => {}),
     tools: {
@@ -174,7 +178,7 @@ function makeHarness({ goal, answer, extraAgents = [] }) {
     },
     webServer,
   }
-  return { ctx, handlers, tools, goals, userQuestions, goalStates, webServerRoutes }
+  return { ctx, handlers, tools, goals, userQuestions, goalStates, webServerRoutes, intervals: intervalCallbacks }
 }
 
 const armedGoal = { id: 'g1', revision: 3, phase: 'active', activation: 'armed', roundsStarted: 1, objective: 'demo task' }
@@ -1098,9 +1102,11 @@ const ourBlockedGoal = {
   const { nextCalled } = await runPreStep(h.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
   assert.equal(h.userQuestions.asked, 1, '峰期人类回合应弹询问')
   const options = h.userQuestions.requests[0].questions[0].options
-  assert.equal(options.length, 4, '应该给出四个选项（A/B/C/D）')
+  assert.equal(options.length, 5, '应该给出五个选项（A/B/C/D/E）')
   assert.equal(options[3].label, 'D：加仓！激进加仓', '第四项文案是用户指定的「加仓！激进加仓」')
   assert.ok(String(options[3].description).includes('自动转 B'), '第四项要说明"目标一结束自动转 B"')
+  assert.equal(options[4].label, 'E：夜盘挂单，8点再梭哈', '第五项是「晚上 8 点再开工」的 E 选项')
+  assert.ok(String(options[4].description).includes('20:00'), '第五项要说明"等到晚上 20:00 再开工"')
   assert.equal(nextCalled, true, '选 D 后本轮放行')
   console.log('ok 18 方案 5：第四选项「加仓！激进加仓」存在、描述写明自动转 B、选中后本轮放行')
 }
@@ -1878,4 +1884,61 @@ const ourBlockedGoal = {
   console.log('ok 45 峰期选 A 梭哈：注入「峰期放行」指令（压过旧的非谷期暂停规则）')
 }
 
-console.log('\n全部通过：74 项断言组')
+// ── 46. 选 E「夜盘挂单，8点再梭哈」：停到晚上 20:00 再开工 ────────────────────
+{
+  const RealDate = globalThis.Date
+  let fakeNow = new RealDate(2026, 11, 25, 17, 0, 0, 0).getTime() // 2026-12-25 17:00 本地
+  class FakeDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(fakeNow)
+      else super(...args)
+    }
+    static now() { return fakeNow }
+  }
+  globalThis.Date = FakeDate
+  try {
+    const h = makeHarness({ goal: { ...armedGoal }, answer: 'E：夜盘挂单，8点再梭哈' })
+    applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: ['12:00-14:00', '18:00-09:00'] })
+    assert.equal(h.goalStates['session-test'].phase, 'blocked', '17:00 峰期：armed 目标先被暂停')
+    const tick = h.intervals[0]
+    assert.equal(typeof tick, 'function', '应捕获 tick 回调')
+    // 峰期里用户发消息 → 弹 A~E → 选 E
+    const step1 = await runPreStep(h.handlers['agent/pre-step'], { turn: 20, step: 1, messages: [humanMessage] })
+    assert.equal(step1.nextCalled, true, '选 E 带人类文本：消息要落地（不吞）')
+    let state = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'tariff-gate-state.json'), 'utf8'))
+    const expected = new RealDate(2026, 11, 25, 20, 0, 0, 0).toISOString()
+    assert.equal(state.sessionPolicies['session-test'], 'sleep', '选 E 后策略应为 sleep')
+    assert.ok(JSON.stringify(state.sleepUntilSessions).includes(expected), 'sleepUntilSessions 应记录 20:00 唤醒时间')
+    assert.equal(h.goalStates['session-test'].phase, 'blocked', '目标保持暂停')
+    assert.ok(state.decisions.some((d) => d.event === 'sleep-until'), '应记录 sleep-until 决策')
+    // 18:30 进谷期：E 会话不能提前恢复（必须等到 20:00）
+    fakeNow = new RealDate(2026, 11, 25, 18, 30, 0, 0).getTime()
+    tick()
+    assert.equal(h.goalStates['session-test'].phase, 'blocked', '18:30 谷期到了也不能提前开工：要等 20:00')
+    const step2 = await runPreStep(h.handlers['agent/pre-step'], { turn: 21, step: 1, messages: [] })
+    assert.equal(step2.nextCalled, false, '20:00 前谷期也要停住')
+    assert.deepEqual(step2.decision, { kind: 'reject' })
+    // 20:00 到点：tick 自动恢复
+    fakeNow = new RealDate(2026, 11, 25, 20, 0, 0, 0).getTime()
+    tick()
+    assert.equal(h.goalStates['session-test'].phase, 'active', '20:00 到点：tick 自动恢复本会话目标')
+    state = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'tariff-gate-state.json'), 'utf8'))
+    assert.equal(state.sleepUntilSessions.length, 0, '醒来后清掉 sleepUntil 记录')
+    assert.ok(state.decisions.some((d) => d.event === 'sleep-wake'), '应记录 sleep-wake 决策')
+    // 醒来后正常放行
+    const step3 = await runPreStep(h.handlers['agent/pre-step'], { turn: 22, step: 1, messages: [] })
+    assert.equal(step3.nextCalled, true, '20:00 后正常放行')
+    // 只选首字母 E 也要能识别（describeChoice 支持 E）
+    fakeNow = new RealDate(2026, 11, 25, 17, 0, 0, 0).getTime()
+    const h2 = makeHarness({ goal: { ...armedGoal }, answer: 'E' })
+    applyGate(h2.ctx, { startupGraceMs: 0, valleyWindows: ['12:00-14:00', '18:00-09:00'] })
+    await runPreStep(h2.handlers['agent/pre-step'], { turn: 1, step: 1, messages: [humanMessage] })
+    const state2 = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'tariff-gate-state.json'), 'utf8'))
+    assert.equal(state2.sessionPolicies['session-test'], 'sleep', '只选首字母 E 也应识别为 sleep')
+    console.log('ok 46 选 E 夜盘挂单：停到 20:00，谷期不提前恢复，到点自动开工')
+  } finally {
+    globalThis.Date = RealDate
+  }
+}
+
+console.log('\n全部通过：75 项断言组')

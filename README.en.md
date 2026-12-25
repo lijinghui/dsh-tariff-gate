@@ -14,7 +14,7 @@ makes your agent respect that boundary automatically:
 3. **When a step is about to run in peak anyway, it asks the human first** — with three choices,
    because "run it now" and "run it later" are both legitimate answers.
 
-## The A / B / C / D prompt
+## The A / B / C / D / E prompt
 
 In peak, right before a model step runs, the plugin asks through dsh's native question channel:
 
@@ -24,6 +24,7 @@ In peak, right before a model step runs, the plugin asks through dsh's native qu
 | **B** — hold off | wait for the cheap window | with a goal already paused: one setup step **merges your new message into that goal**, then it stays paused. With no goal yet: one setup step turns your message into a goal, *then* that goal is paused — see below |
 | **C** — roll this turn | run it now, ask me next round | every remaining step of the current turn runs; the next turn asks again |
 | **D** — go aggressive | top up and finish this one | **run now**: the whole turn runs *and* the peak-paused goal is resumed, so the goal keeps working automatically (including automatic goal rounds). Only when that goal **really ends** (complete, or blocked on a human) does the session flip to **B** — the rest waits for the cheap window. If there was **no active goal** at that moment (e.g. it is already complete), the turn still finishes completely and *then* flips to B — never after a single step. For "this batch is urgent, everything else can wait" |
+| **E** — night-session limit order, in again at 8 | wait until 8 PM, then start | **stops this session right away** (the goal is blocked as a peak pause, the step does not run) and waits until **20:00 local time** to auto-resume — even if the valley started at 18:00; if it is already past 20:00 it waits until 20:00 the next day. Session-isolated |
 
 No answer within `askTimeoutMs` (default 2 min) is treated as **B** — an unattended session does not
 quietly burn peak-rate tokens.
@@ -34,20 +35,21 @@ You picked **A** at the start of the peak window and now want the rest of the wo
 cheap window (say, an hour away). No need to type anything or ask the model to call a tool:
 
 open the **「峰谷进度」chip at the top right of the conversation → first row of the dropdown,
-"本会话峰期策略"**, and pick one of three radios — it applies immediately:
+"本会话峰期策略"**, and pick one of four radios — it applies immediately:
 
 | Option | Effect |
 | --- | --- |
-| **❓ Ask each step (ask)** | clears this session's policy ⇒ **the next step asks A/B/C/D again** — this is the "re-arm the gate" action |
+| **❓ Ask each step (ask)** | clears this session's policy ⇒ **the next step asks A/B/C/D/E again** — this is the "re-arm the gate" action |
 | **⚡ Go all in (pass)** | stops asking for this session for the rest of the peak window, and resumes the peak-paused goal |
 | **⏸ Hold until the cheap window (defer)** | **immediately** pauses the running goal as a "peak pause" and blocks the rest of that turn; the next valley window resumes it automatically |
+| **🌙 Wait until 8 PM (sleep)** | **immediately** stops this session and auto-resumes at **20:00 local time** (same as choice E; it also pauses during the valley) |
 
 - Works even when the session has no goal: the chip keeps showing a non-ask policy so you can click back.
 - Writes go through `POST /tariff-gate-tasks/policy` (same origin); the panel and the state file's
   `sessionPolicies` stay in sync.
 - The model-side `tariff_gate action=pass|defer|auto` and the radios **share one implementation**
   (`setSessionPolicy`), so they cannot drift apart.
-- Valley arrival clears the policy and the session goes back to "ask each step".
+- Valley arrival clears the policy and the session goes back to "ask each step" — **except sleep/E**, which lives in `sleepUntil` and keeps waiting until 20:00.
 - ⚠ **Clicking "hold until valley" during the valley does not pause anything**: the valley pre-step lets
   everything through and clears the policy, so a policy only takes effect from the **next peak window**.
   Measured 2026-10-30 (the user picked defer in the valley and the model just finished the work), so the
