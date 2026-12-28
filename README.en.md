@@ -14,6 +14,15 @@ makes your agent respect that boundary automatically:
 3. **When a step is about to run in peak anyway, it asks the human first** — with three choices,
    because "run it now" and "run it later" are both legitimate answers.
 
+## Compatibility (DSH versions)
+
+- Works with **DSH 0.2+ / 0.3.x / 0.4.x** (including `0.4.0-rc.1`).
+- DSH 0.4.0-rc.1 renamed the built-in timer service from `timer` to `std:timer` (`ctx.interval` / `ctx.timeout` belong to its mixin).
+  Since **1.8.34** the plugin injects no timer service at all: polling uses native `setInterval` (cleaned up in `ctx.effect`),
+  and the ask timeout uses native `setTimeout` (cleared afterwards). So both old hosts (0.3.x with a `timer` service) and new hosts (0.4.x with `std:timer`) load it.
+- If a future DSH revamps its plugin-dependency or timer API, prefer plain Node/Web APIs over hardcoded service names;
+  when a plugin stops working after a host upgrade, check its `fiberPhase` (`pending` = waiting for a service that does not exist).
+
 ## The A / B / C / D / E prompt
 
 In peak, right before a model step runs, the plugin asks through dsh's native question channel:

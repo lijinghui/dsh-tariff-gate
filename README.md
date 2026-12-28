@@ -10,6 +10,15 @@
 2. **峰期（贵）→ 任务暂停。** 所有已武装的目标被阻断，不会自动开新一轮，不再按峰期价烧钱。
 3. **峰期真的要跑下一步时，先问人。**
 
+## 兼容性（DSH 版本）
+
+- **兼容 DSH 0.2+ / 0.3.x / 0.4.x**（含 `0.4.0-rc.1`）。
+- DSH 0.4.0-rc.1 把内置定时器服务从 `timer` 改名为 `std:timer`（`ctx.interval` / `ctx.timeout` 属于它的 mixin）。
+  从 **1.8.34** 起插件不再注入任何 timer 服务：轮询用原生 `setInterval`（`ctx.effect` 里清理），
+  询问超时用原生 `setTimeout`（完成后清理）。所以旧版（0.3.x 有 `timer` 服务）与新版（0.4.x `std:timer`）都能正常加载。
+- 若将来 DSH 再改插件依赖/定时器 API，优先继续用标准 Web/Node API，避免写死服务名；
+  遇到宿主升级后插件不生效，先看插件条目 `fiberPhase`（`pending` = 在等某个不存在的服务）。
+
 ## A / B / C / D / E 五选一
 
 峰期即将运行某一步时，通过 dsh 原生问答弹出：
@@ -414,7 +423,7 @@ goals.block(agent, { id, revision }, { code: 'tariff-gate-peak', message: '…' 
 npm test        # = node test/smoke.mjs && node test/policy-http.mjs
 ```
 
-`test/smoke.mjs` 用假宿主上下文驱动插件，不需要 dsh 进程，共 **76 组断言**，覆盖：`Config` 默认值、
+`test/smoke.mjs` 用假宿主上下文驱动插件，不需要 dsh 进程，共 **77 组断言**，覆盖：`Config` 默认值、
 `defineTool` schema 校验、峰期阻断、谷期恢复、不碰他人目标、pre-step 各条路径（A / B / C / D / 谷期 /
 启动静默期 / 自动目标轮 / `defer` / hold 期间消息落地），目标交接全链路（原话保留 → 目标建立即阻塞
 → 模型不建时按原话兜底 → 轮末收口），**会话策略路由**（`/policy` 的 ask / pass / defer 三态），
@@ -475,7 +484,7 @@ profile 的 patch 层是**热加载**的 —— dsh 确实会把这一行销毁�
 仓库带 `.github/workflows/publish.yml`：推送一个 `v<version>` 标签，GitHub Actions 会自动
 
 1. 校验标签与 `package.json` 的 `version` 一致；
-2. 跑 `npm test`（smoke + HTTP，共 76 组断言）；
+2. 跑 `npm test`（smoke + HTTP，共 77 组断言）；
 3. 用 **npm Trusted Publishing（OIDC）** 发布到 npm —— 不需要 `NPM_TOKEN`，并附带 provenance。
 
 首次启用需要在 npmjs.com 的包设置里登记一次 Trusted Publisher：

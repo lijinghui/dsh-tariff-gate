@@ -11,8 +11,8 @@
   - 修复：`inject` 改为 `['tools', 'webServer']`；轮询改用原生 `setInterval`（`ctx.effect` 里清理）、
     询问超时改用原生 `setTimeout`（完成后 `clearTimeout`）—— 不再依赖任何 timer 服务名/mixin
     （直接调 `ctx.interval`/`ctx.timeout` 在 0.4.x 上会报 `cannot get property "std:timer" without inject`）。
-  - 测试：smoke 断言 `inject` 不含 `timer`；76 组断言仍全绿。
-  - README 未变（行为与选项不变）。
+  - 测试：smoke 断言 `inject` 不含 `timer`；新增组 48（访问 `ctx.interval` 直接抛错——模拟 0.4.x 无 `std:timer` inject——插件仍能加载、暂停目标、注册工具）；共 77 组断言全绿。
+  - README 增加「兼容性（DSH 版本）」说明（0.2+ / 0.3.x / 0.4.x）。
 
 ## 1.8.33 — 2026-12-25
 

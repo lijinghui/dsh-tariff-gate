@@ -1999,4 +1999,19 @@ const ourBlockedGoal = {
   }
 }
 
-console.log('\n全部通过：76 项断言组')
+// ── 48. 兼容 DSH 0.4.x：宿主不提供 timer mixin（访问 ctx.interval 直接抛错）时仍能加载并轮询 ──
+{
+  const h = makeHarness({ goal: { ...armedGoal }, answer: 'A' })
+  Object.defineProperty(h.ctx, 'interval', {
+    configurable: true,
+    get() { throw new Error('cannot get property "std:timer" without inject') },
+  })
+  applyGate(h.ctx, { startupGraceMs: 0, valleyWindows: windowOppositeNow() })
+  assert.equal(h.goals.calls.filter((c) => c.op === 'block').length, 1, 'ctx.interval 不可用时插件仍须 apply 并完成首次 tick（峰期暂停目标）')
+  assert.equal(h.tools.length, 1, 'ctx.interval 不可用时仍须注册 tariff_gate 工具')
+  const state = JSON.parse(readFileSync(join(process.env.DSH_HOME, 'tariff-gate-state.json'), 'utf8'))
+  assert.ok(state.lastTick && state.lastTick.phase === 'peak', '原生 setInterval 路径下首次 tick 已写状态文件')
+  console.log('ok 48 兼容 0.4.x：ctx.interval 抛错（无 std:timer inject）时仍能加载、暂停目标、注册工具')
+}
+
+console.log('\n全部通过：77 项断言组')
