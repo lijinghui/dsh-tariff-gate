@@ -2,6 +2,18 @@
 
 本文件记录每个发布版本相对上一版的差异。发新版本时（tag `v<version>` 之前）**必须**在顶部加一条。
 
+## 1.8.34 — 2026-12-28
+
+- **兼容 DSH 0.4.0-rc.1（修复更新后插件整体不生效）**：
+  - 根因：DSH 0.4.0-rc.1 的 `@deepseek-ai/cordis-plugin-timer` 把服务名从 `timer` 改成了 `std:timer`；
+    插件 `inject` 里仍写 `'timer'` → fiber 一直 `pending`，`apply()` 从未执行（无轮询、无峰期拦截、无面板路由，
+    状态文件停在重启前）。
+  - 修复：`inject` 改为 `['tools', 'webServer']`；轮询改用原生 `setInterval`（`ctx.effect` 里清理）、
+    询问超时改用原生 `setTimeout`（完成后 `clearTimeout`）—— 不再依赖任何 timer 服务名/mixin
+    （直接调 `ctx.interval`/`ctx.timeout` 在 0.4.x 上会报 `cannot get property "std:timer" without inject`）。
+  - 测试：smoke 断言 `inject` 不含 `timer`；76 组断言仍全绿。
+  - README 未变（行为与选项不变）。
+
 ## 1.8.33 — 2026-12-25
 
 - **修复选 E「等到晚上 8 点」后新目标被标成「已阻塞——需要你处理」而不是闸门暂停**（用户 15:31 截图反馈）：

@@ -186,7 +186,10 @@ const armedGoal = { id: 'g1', revision: 3, phase: 'active', activation: 'armed',
 // ── 1. 包元数据与 Config 默认值 ─────────────────────────────────────────────
 
 assert.equal(name, 'tariff-gate')
-assert.deepEqual(inject, ['tools', 'timer', 'webServer'])
+// 2026-12-28：DSH 0.4.0-rc.1 起 timer 服务改名为 `std:timer`，不再在 inject 里写 `timer`
+// （否则 0.4.x 上 fiber 永远 pending → 插件整体不生效）；ctx.interval/ctx.timeout 是宿主 mixin。
+assert.deepEqual(inject, ['tools', 'webServer'])
+assert.ok(!inject.includes('timer'), '不能注入已改名的 timer 服务（DSH 0.4.x 为 std:timer）')
 const resolved = Config({})
 assert.equal(resolved.enabled, true)
 assert.deepEqual(resolved.valleyWindows, ['12:00-14:00', '18:00-09:00'])
